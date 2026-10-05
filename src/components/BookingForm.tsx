@@ -52,12 +52,12 @@ export default function BookingForm() {
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
             <span style={caption}>วันที่</span>
-            <div style={{ display: 'flex', gap: 4, overflowX: 'auto', paddingBottom: 2 }}>
+            <div style={{ display: 'flex', gap: 4, overflowX: 'auto', overflowY: 'hidden', minHeight: 58, paddingBottom: 8 }}>
               {days.map(d => {
                 const od = d2o(d);
                 return (
                   <button key={d} onClick={() => setF('date', d)}
-                    style={{ flex: 'none', width: 54, height: 50, borderRadius: 10, ...pick(f.date === d), cursor: 'pointer', display: 'grid', justifyItems: 'center', alignContent: 'center', gap: 2, padding: 0 }}>
+                    style={{ flex: 'none', width: 54, height: 50, borderRadius: 10, ...pick(f.date === d), cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, padding: 0 }}>
                     <span style={{ fontSize: 11, opacity: 0.75 }}>{d === clock.today ? 'วันนี้' : DOW[od.getUTCDay()]}</span>
                     <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1 }}>{od.getUTCDate()}</span>
                   </button>
