@@ -1,6 +1,6 @@
 // Request body validation for the API (zod).
 import { z } from 'zod';
-import { CLOSE, GUEST_MAX_PAX, OPEN, SLOTS } from './rules.js';
+import { CLOSE, GUEST_MAX_PAX, MAX_DUR, OPEN, SLOTS } from './rules.js';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'invalid date');
 const minutes = z.number().int().min(OPEN).max(CLOSE);
@@ -17,7 +17,7 @@ export const staffBookingBody = z.object({
   name: text(80).min(1),
   pax: z.number().int().min(1).max(40),
   start: minutes,
-  dur: z.number().int().min(30).max(600).multipleOf(15),
+  dur: z.number().int().min(30).max(MAX_DUR).multipleOf(15),
   channel: channel.exclude(['Online']),
   phone: text(60),
   note: text(500),
@@ -25,7 +25,7 @@ export const staffBookingBody = z.object({
 
 export const bookingPatch = z.object({
   start: minutes.optional(),
-  dur: z.number().int().min(30).max(600).multipleOf(15).optional(),
+  dur: z.number().int().min(30).max(MAX_DUR).multipleOf(15).optional(),
   tables: z.array(z.string().max(40)).max(8).optional(),
   status: status.optional(),
   // Booking details (staff edit)

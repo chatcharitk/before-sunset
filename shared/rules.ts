@@ -5,6 +5,10 @@ import type { Booking, Capacity, Status, Table } from './types.js';
 export const DEFAULT_CAPACITY: Capacity = { total: 80, floors: {} };
 export const OPEN = 660; // 11:00
 export const CLOSE = 1380; // 23:00 (timeline end)
+/** Longest a booking can run: the whole service day. */
+export const MAX_DUR = 720;
+/** Duration clamped to [30, time left until CLOSE] (never below 30). */
+export const clampDur = (start: number, dur: number) => Math.max(30, Math.min(dur, CLOSE - start));
 export const STEP = 15; // capacity is checked every 15 minutes
 export const BUFFER = 15; // turnover minutes between bookings on the same table
 export const GUEST_DAYS = 30; // how far ahead guests can book online

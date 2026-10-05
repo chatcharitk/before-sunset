@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { DragEvent as RDragEvent, PointerEvent as RPointerEvent } from 'react';
 import type { AppState, Booking, Capacity, Disp, FormState, Status, Table } from './types';
 import { api, type BookingPatch } from './api';
-import { CLOSE, DEFAULT_CAPACITY, OPEN, checkBooking, guestCurve, live, peakIn, tableName, tableNames } from '../shared/rules';
+import { CLOSE, DEFAULT_CAPACITY, OPEN, clampDur, checkBooking, guestCurve, live, peakIn, tableName, tableNames } from '../shared/rules';
 import { CH, PX } from './lib/constants';
 import { addD, clock, fmtB, fmtD, fmtDur, hm, tickClock } from './lib/time';
 
@@ -219,7 +219,7 @@ class Store {
     const { today, now } = clock;
     const p: BookingPatch = { status: st };
     if (st === 'seated' && b.date === today && now < b.start) p.start = Math.floor(now / 15) * 15;
-    if (st === 'done' && b.date === today && now > b.start) p.dur = Math.max(30, Math.ceil((now - b.start) / 15) * 15);
+    if (st === 'done' && b.date === today && now > b.start) p.dur = clampDur(b.start, Math.ceil((now - b.start) / 15) * 15); // settled late: end at closing at most
     if (st === 'confirmed' && !live(b)) {
       const err = this.check({ ...b, status: st, tables: [] });
       if (err) { this.say(err); return; }
@@ -347,7 +347,7 @@ class Store {
     const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); this.setState({ drag: null });
       if (!moved) { this.setState({ selB: b.id }); return; }
-      if (mode === 'resize') { const dur = Math.max(30, b.dur + dm); if (this.change(b.id, { dur })) this.say(`${b.name} · ${fmtDur(dur)} (ถึง ${hm(b.start + dur)})`); return; }
+      if (mode === 'resize') { const dur = clampDur(b.start, b.dur + dm); if (this.change(b.id, { dur })) this.say(`${b.name} · ${fmtDur(dur)} (ถึง ${hm(b.start + dur)})`); return; }
       const target = this.rowAt(ev.clientY) || rowId; const start = Math.max(OPEN, Math.min(CLOSE - 30, b.start + dm));
       const tables = [...new Set(b.tables.map(t => (t === rowId ? target : t)))];
       if (this.change(b.id, { start, tables })) this.say(`${b.name} → ${this.tnames(b.date, tables, ' + ')} · ${hm(start)}–${hm(start + b.dur)}`);

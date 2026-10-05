@@ -113,7 +113,7 @@ function BookingDetail({ b }: { b: Booking }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <button onClick={() => b.dur > 30 && store.change(b.id, { dur: b.dur - 15 })} style={step}>−</button>
               <span style={{ minWidth: 56, textAlign: 'center' }}>{sel.durText}</span>
-              <button onClick={() => store.change(b.id, { dur: b.dur + 15 })} style={step}>+</button>
+              <button onClick={() => b.start + b.dur + 15 <= CLOSE && store.change(b.id, { dur: b.dur + 15 })} disabled={b.start + b.dur + 15 > CLOSE} style={step}>+</button>
             </div>
             <span style={k}>จำนวน</span><span>{b.pax} คน</span>
             <span style={k}>ติดต่อ</span><span style={{ fontFamily: MONO, overflowWrap: 'anywhere' }}>{b.phone}</span>
