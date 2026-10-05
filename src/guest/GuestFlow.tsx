@@ -134,7 +134,7 @@ export default function GuestFlow() {
             {g.pax >= GUEST_MAX_PAX && <span style={{ fontSize: 12, color: C.muted, marginTop: -12 }}>กลุ่มมากกว่า {GUEST_MAX_PAX} ท่าน กรุณาติดต่อร้านทาง LINE หรือโทรศัพท์</span>}
             <Section>
               <span style={h}>วันที่</span>
-              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', overflowY: 'hidden', minHeight: 66, paddingBottom: 8 }}>
+              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', overflowY: 'hidden', paddingBottom: 18 }}>
                 {days.map(d => {
                   const a = g.date === d, od = d2o(d);
                   return (
@@ -186,7 +186,7 @@ export default function GuestFlow() {
             </div>
             <div style={{ display: 'grid', gap: 6 }}>
               <span style={{ fontSize: 13, fontWeight: 500 }}>เบอร์มือถือ</span>
-              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', overflowY: 'hidden', minHeight: 44, paddingBottom: 8 }}>
+              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', overflowY: 'hidden', paddingBottom: 18 }}>
                 {CCS.map(c => {
                   const k = chip(g.cc === c);
                   return <button key={c} onClick={() => setG('cc', c)} style={{ flex: 'none', minHeight: 36, padding: '0 10px', borderRadius: 18, fontFamily: MONO, fontSize: 12, cursor: 'pointer', border: `1px solid ${k.borderColor}`, background: k.background, color: k.color }}>{c}</button>;

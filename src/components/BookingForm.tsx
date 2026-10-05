@@ -53,7 +53,7 @@ export default function BookingForm() {
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
             <span style={caption}>วันที่</span>
-            <div style={{ display: 'flex', gap: 4, overflowX: 'auto', overflowY: 'hidden', minHeight: 58, paddingBottom: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
               {days.map(d => {
                 const od = d2o(d);
                 return (

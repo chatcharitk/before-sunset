@@ -3,7 +3,7 @@ import { store, useApp } from '../store';
 import { C, MONO } from '../lib/constants';
 import { clock, fmtD, hm } from '../lib/time';
 
-const NAV: [Screen, string][] = [['timeline', 'ไทม์ไลน์'], ['floor', 'ผังโต๊ะ'], ['form', 'บันทึกการจอง'], ['history', 'ประวัติ'], ['guest', 'หน้าจองลูกค้า']];
+const NAV: [Screen, string][] = [['form', 'บันทึกการจอง'], ['timeline', 'ไทม์ไลน์'], ['floor', 'ผังโต๊ะ'], ['history', 'ประวัติ'], ['guest', 'หน้าจองลูกค้า']];
 
 export default function Header() {
   const { screen } = useApp();
