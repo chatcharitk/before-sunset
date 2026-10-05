@@ -1,6 +1,6 @@
 import type { Channel, FormState } from '../types';
 import { store, useApp } from '../store';
-import { C, CAP, CH, MONO } from '../lib/constants';
+import { C, CH, MONO } from '../lib/constants';
 import { clock, DOW, SLOTS, addD, d2o, durDefault, fmtD, fmtDur, hm } from '../lib/time';
 
 const label = { display: 'grid', gap: 6, fontSize: 13, fontWeight: 500, color: C.muted } as const;
@@ -15,13 +15,14 @@ export default function BookingForm() {
   const f = s.form;
   const setF = <K extends keyof FormState>(k: K, v: FormState[K]) => store.setState(x => ({ form: { ...x.form, [k]: v } }));
   const fDur = f.dur || durDefault(f.pax);
+  const CAP = store.capFor(f.date).total;
   const fAfter = store.peak(f.date, f.time, f.time + fDur) + f.pax, fOk = fAfter <= CAP, fReady = fOk && f.name.trim().length > 0;
   const days = Array.from({ length: 14 }, (_, i) => addD(clock.today, i));
   const ch = CH[f.channel];
 
   const submit = () => {
     if (s.busy) return;
-    if (!fOk) { store.say('การจองนี้จะเกินเพดาน 80 คน'); return; }
+    if (!fOk) { store.say(`การจองนี้จะเกินเพดาน ${CAP} คน`); return; }
     if (!f.name.trim()) { store.say('กรุณาใส่ชื่อลูกค้า'); return; }
     void store.createBooking(f, fDur);
   };
@@ -108,11 +109,11 @@ export default function BookingForm() {
             <span style={caption}>ช่วงที่แน่นที่สุด {`${hm(f.time)}–${hm(f.time + fDur)} · ${fmtD(f.date)}`}</span>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
               <span style={{ fontWeight: 600, fontSize: 34, lineHeight: 1 }}>{fAfter}</span>
-              <span style={{ fontSize: 12, color: C.muted }}>/ 80 รวมกลุ่มนี้</span>
+              <span style={{ fontSize: 12, color: C.muted }}>/ {CAP} รวมกลุ่มนี้</span>
             </div>
             <div style={{ height: 6, background: C.seg, borderRadius: 3, overflow: 'hidden' }}><div style={{ height: '100%', width: Math.min(100, fAfter / CAP * 100) + '%', background: fOk ? C.accent : C.danger }} /></div>
             <span style={{ fontSize: 12, color: fOk ? C.teal : C.danger, fontWeight: 500 }}>
-              {fOk ? `รับได้ — เหลือ ${CAP - fAfter} ที่ในช่วงที่แน่นที่สุด` : `เกินเพดาน 80 คนอยู่ ${fAfter - CAP} คน — แนะนำเวลาอื่น`}
+              {fOk ? `รับได้ — เหลือ ${CAP - fAfter} ที่ในช่วงที่แน่นที่สุด` : `เกินเพดาน ${CAP} คนอยู่ ${fAfter - CAP} คน — แนะนำเวลาอื่น`}
             </span>
           </div>
           <div style={{ background: '#FFFFFF', border: `1px solid ${C.line}`, borderRadius: 12, padding: '12px 14px', display: 'grid', gap: 6 }}>

@@ -1,4 +1,4 @@
-import type { Booking, Layout, Status } from './types';
+import type { Booking, Capacity, Channel, Layout, Status } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -21,6 +21,11 @@ async function req<T>(method: string, path: string, data?: unknown): Promise<T> 
   return out as T;
 }
 
+export interface BookingPatch {
+  start?: number; dur?: number; tables?: string[]; status?: Status;
+  date?: string; name?: string; pax?: number; phone?: string; note?: string; channel?: Channel;
+}
+
 export interface HistoryStats { total: number; guests: number; done: number; noshow: number; avg_dur: number | null; top_channel: string | null }
 export interface Slot { time: number; ok: boolean }
 
@@ -32,14 +37,15 @@ export const api = {
   bookings: (from: string, to: string) => req<{ bookings: Booking[] }>('GET', `bookings?from=${from}&to=${to}`),
   createBooking: (b: { date: string; name: string; pax: number; start: number; dur: number; channel: string; phone: string; note: string }) =>
     req<{ booking: Booking }>('POST', 'bookings', b),
-  patchBooking: (id: string, p: { start?: number; dur?: number; tables?: string[]; status?: Status }) =>
+  patchBooking: (id: string, p: BookingPatch) =>
     req<{ booking: Booking }>('PATCH', `bookings/${encodeURIComponent(id)}`, p),
   history: (range: string, status: string, q: string) =>
     req<{ rows: Booking[]; stats: HistoryStats }>('GET', `history?range=${range}&status=${status}&q=${encodeURIComponent(q)}`),
 
   layouts: () => req<{ layouts: Record<string, Layout>; dayLayout: Record<string, string> }>('GET', 'layouts'),
-  saveLayout: (id: string, tables: Layout['tables']) => req<{ ok: true }>('PUT', `layouts/${id}`, { tables }),
-  createLayout: (name: string, tables: Layout['tables'], date?: string) => req<{ id: string }>('POST', 'layouts', { name, tables, date }),
+  saveLayout: (id: string, l: { name: string; tables: Layout['tables']; capacity: Capacity }) => req<{ ok: true }>('PUT', `layouts/${id}`, l),
+  createLayout: (l: { name: string; tables: Layout['tables']; capacity: Capacity; date?: string }) => req<{ id: string }>('POST', 'layouts', l),
+  deleteLayout: (id: string) => req<{ ok: true }>('DELETE', `layouts/${id}`),
   setDayLayout: (date: string, layoutId: string) => req<{ ok: true }>('PUT', `day-layouts/${date}`, { layoutId }),
 
   availability: (date: string, pax: number) => req<{ date: string; slots: Slot[] }>('GET', `public/availability?date=${date}&pax=${pax}`),

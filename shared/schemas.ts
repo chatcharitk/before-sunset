@@ -28,6 +28,13 @@ export const bookingPatch = z.object({
   dur: z.number().int().min(30).max(600).multipleOf(15).optional(),
   tables: z.array(z.string().max(40)).max(8).optional(),
   status: status.optional(),
+  // Booking details (staff edit)
+  date: date.optional(),
+  name: text(80).min(1).optional(),
+  pax: z.number().int().min(1).max(40).optional(),
+  phone: text(60).optional(),
+  note: text(500).optional(),
+  channel: channel.optional(),
 }).refine(p => Object.keys(p).length > 0, 'empty patch');
 
 /** Public online booking from the guest page. */
@@ -51,7 +58,7 @@ export const guestBookingBody = z.object({
 
 export const tableSchema = z.object({
   id: z.string().min(1).max(40),
-  label: z.string().min(1).max(12),
+  label: z.string().trim().min(1).max(12),
   floor: z.union([z.literal(1), z.literal(2)]),
   x: z.number().min(0).max(100),
   y: z.number().min(0).max(100),
@@ -60,8 +67,22 @@ export const tableSchema = z.object({
   chairs: z.enum(['lr', 'tb']),
   rot: z.number().min(-360).max(360),
 });
-export const tablesBody = z.object({ tables: z.array(tableSchema).max(200) });
-export const newLayoutBody = z.object({ name: text(60).min(1), tables: z.array(tableSchema).max(200), date: date.optional() });
+/** Table ids unique; labels unique per floor. */
+const tableList = z.array(tableSchema).max(200).superRefine((ts, ctx) => {
+  const ids = new Set<string>(), labels = new Set<string>();
+  for (const t of ts) {
+    const key = `${t.floor}:${t.label.trim().toLowerCase()}`;
+    if (ids.has(t.id)) ctx.addIssue({ code: 'custom', message: `ซ้ำ: ${t.id}` });
+    if (labels.has(key)) ctx.addIssue({ code: 'custom', message: `ชื่อโต๊ะ ${t.label} ซ้ำในชั้น ${t.floor}` });
+    ids.add(t.id); labels.add(key);
+  }
+});
+export const capacitySchema = z.object({
+  total: z.number().int().min(1).max(2000),
+  floors: z.record(z.string().regex(/^[12]$/), z.number().int().min(0).max(2000)),
+});
+export const layoutUpdateBody = z.object({ name: text(60).min(1), tables: tableList, capacity: capacitySchema });
+export const newLayoutBody = z.object({ name: text(60).min(1), tables: tableList, capacity: capacitySchema, date: date.optional() });
 export const dayLayoutBody = z.object({ layoutId: z.string().min(1).max(40) });
 
 export type GuestBookingBody = z.infer<typeof guestBookingBody>;

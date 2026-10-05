@@ -24,9 +24,7 @@ export default function FloorPlan() {
   const editId = store.layoutId(s.date);
   const rooms = ROOMS[s.floor].filter(r => CONFIG.showRooms || r.k === 'river' || r.k === 'zone' || r.k === 'glass');
 
-  const toggleEdit = () => s.edit
-    ? store.setState({ edit: false, draft: null, selT: null })
-    : store.setState({ edit: true, draft: structuredClone(s.layouts[editId].tables), selT: null, selB: null });
+  const toggleEdit = () => (s.edit ? store.stopEdit() : store.startEdit());
 
   return (
     <>

@@ -1,6 +1,7 @@
 import { Pool, neon, neonConfig } from '@neondatabase/serverless';
 import ws from 'ws';
-import type { Booking } from '../shared/types.js';
+import type { Booking, Capacity, Table } from '../shared/types.js';
+import { DEFAULT_CAPACITY } from '../shared/rules.js';
 import { HttpError } from './http.js';
 
 neonConfig.webSocketConstructor = ws;
@@ -58,10 +59,11 @@ export const BOOKING_COLS = `id, id as no, date::text as date, name, pax, start_
 
 export const dayBookings = (q: Db, date: string) => q.query<Booking>(`select ${BOOKING_COLS} from bookings where date = $1`, [date]);
 
-export async function layoutTableIds(q: Db, date: string) {
-  const rows = await q.query<{ tables: { id: string }[] }>(
-    `select l.tables from layouts l where l.id = coalesce((select layout_id from day_layouts where date = $1), 'daily')`, [date]);
-  return new Set((rows[0]?.tables || []).map(t => t.id));
+/** The layout in force on a date: its tables and capacity. */
+export async function dayLayout(q: Db, date: string): Promise<{ tables: Table[]; capacity: Capacity }> {
+  const rows = await q.query<{ tables: Table[]; capacity: Capacity }>(
+    `select l.tables, l.capacity from layouts l where l.id = coalesce((select layout_id from day_layouts where date = $1), 'daily')`, [date]);
+  return { tables: rows[0]?.tables || [], capacity: rows[0]?.capacity || DEFAULT_CAPACITY };
 }
 
 /** Next ES-YYMMDD-NNN number for a date. Call inside a tx holding lockDate. */

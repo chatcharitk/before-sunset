@@ -1,13 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import type { DragEvent as RDragEvent, PointerEvent as RPointerEvent } from 'react';
-import type { AppState, Booking, Disp, FormState, Status, Table } from './types';
-import { api } from './api';
-import { CLOSE, OPEN, checkBooking, findClash, guestCurve, live, peakIn } from '../shared/rules';
+import type { AppState, Booking, Capacity, Disp, FormState, Status, Table } from './types';
+import { api, type BookingPatch } from './api';
+import { CLOSE, DEFAULT_CAPACITY, OPEN, checkBooking, guestCurve, live, peakIn, tableName, tableNames } from '../shared/rules';
 import { CH, PX } from './lib/constants';
 import { addD, clock, fmtB, fmtD, fmtDur, hm, tickClock } from './lib/time';
 
 type Patch = Partial<AppState> | ((s: AppState) => Partial<AppState>);
-type BookingPatch = { start?: number; dur?: number; tables?: string[]; status?: Status };
 
 const POLL_MS = 30_000;
 const defaultTime = (d: string) => (d === clock.today ? Math.min(1320, Math.max(660, Math.ceil(clock.now / 15) * 15)) : 1140);
@@ -17,7 +16,7 @@ export const blankForm = (): FormState => ({ channel: 'Phone', name: '', phone: 
 function initialState(): AppState {
   return {
     authed: null, ready: false, busy: false, layouts: {}, dayLayout: {}, bookings: [],
-    screen: 'timeline', date: clock.today, floor: 1, time: defaultTime(clock.today), filter: 'open', edit: false, draft: null, selB: null, selT: null,
+    screen: 'timeline', date: clock.today, floor: 1, time: defaultTime(clock.today), filter: 'open', edit: false, draft: null, draftName: '', draftCap: null, selB: null, selT: null,
     drag: null, dragOver: null, dragging: null, toast: null, newLayoutName: '', histRange: 'past', histStatus: 'all', histQ: '', form: blankForm(),
   };
 }
@@ -134,13 +133,22 @@ class Store {
     if (s.edit && s.draft && date === s.date) return s.draft;
     return s.layouts[this.layoutId(date)]?.tables || [];
   }
+  /** Capacity in force on a date (the draft's while editing that day's layout). */
+  capFor(date: string): Capacity {
+    const s = this.state;
+    if (s.edit && s.draftCap && date === s.date) return s.draftCap;
+    return s.layouts[this.layoutId(date)]?.capacity || DEFAULT_CAPACITY;
+  }
+  /** Display name of a table on a date, e.g. "1-T8". */
+  tname(date: string, id: string) { return tableName(id, this.tablesFor(date)); }
+  tnames(date: string, ids: string[], sep = '+') { return tableNames(ids, this.tablesFor(date), sep); }
+  check(b: Booking) { return checkBooking(b, this.day(b.date), { cap: this.capFor(b.date), tables: this.tablesFor(b.date) }); }
   day(date: string) { return this.state.bookings.filter(b => b.date === date); }
   /** Assigned tables that still exist in the day's layout. */
   eff(b: Booking) { const ids = new Set(this.tablesFor(b.date).map(t => t.id)); return b.tables.filter(i => ids.has(i)); }
   seats(b: Booking, tables?: string[]) { const tb = this.tablesFor(b.date); return (tables || this.eff(b)).reduce((a, id) => a + (tb.find(t => t.id === id)?.seats || 0), 0); }
   curve(date: string) { return guestCurve(this.day(date)); }
   peak(date: string, s: number, e: number, excl?: string) { return peakIn(this.day(date), s, e, excl); }
-  clash(date: string, tid: string, s: number, e: number, excl?: string) { return findClash(this.day(date), tid, s, e, excl); }
   dayPeak(date: string) {
     const curve = this.curve(date); let pk = 0, pkAt = OPEN;
     curve.forEach((v, i) => { if (v > pk) { pk = v; pkAt = OPEN + i * 15; } });
@@ -157,9 +165,9 @@ class Store {
     const e = this.eff(b);
     if (!e.length) return isToday && now > b.start + 15 ? { k: 'late', label: 'มาสาย · ยังไม่มีโต๊ะ', c: '#A3322A', bg: '#F6DEDB' } : { k: 'needs', label: 'รอจัดโต๊ะ', c: '#A3322A', bg: '#F6DEDB' };
     const st = this.seats(b);
-    if (st < b.pax) return { k: 'partial', label: `${e.join('+')} · ขาดอีก ${b.pax - st} ที่`, c: '#8A6212', bg: '#F4E6C8' };
-    if (isToday && now > b.start + 15) return { k: 'late', label: `มาสาย · ${e.join('+')}`, c: '#A3322A', bg: '#F6DEDB' };
-    return { k: 'confirmed', label: `ยืนยัน · ${e.join('+')}`, c: '#B8471C', bg: '#F3DCCD' };
+    if (st < b.pax) return { k: 'partial', label: `${this.tnames(b.date, e)} · ขาดอีก ${b.pax - st} ที่`, c: '#8A6212', bg: '#F4E6C8' };
+    if (isToday && now > b.start + 15) return { k: 'late', label: `มาสาย · ${this.tnames(b.date, e)}`, c: '#A3322A', bg: '#F6DEDB' };
+    return { k: 'confirmed', label: `ยืนยัน · ${this.tnames(b.date, e)}`, c: '#B8471C', bg: '#F3DCCD' };
   }
 
   /** Display-ready booking fields shared by list, panel and history. */
@@ -167,7 +175,7 @@ class Store {
     const d = this.disp(b), ef = this.eff(b), ch = CH[b.channel];
     return {
       ...b, timeText: `${hm(b.start)}–${hm(b.start + b.dur)}`, chBg: ch.bg, chColor: ch.c, chLabel: ch.l, statusText: d.label, stColor: d.c, stBg: d.bg, durText: fmtDur(b.dur), dateText: fmtD(b.date),
-      tablesText: ef.length ? `${ef.join(' + ')} (${this.seats(b)} ที่)` : '—', tablesShort: b.tables.join('+') || '—', whenText: `${fmtD(b.date)} · ${hm(b.start)}–${hm(b.start + b.dur)}`,
+      tablesText: ef.length ? `${this.tnames(b.date, ef, ' + ')} (${this.seats(b)} ที่)` : '—', tablesShort: this.tnames(b.date, b.tables) || '—', whenText: `${fmtD(b.date)} · ${hm(b.start)}–${hm(b.start + b.dur)}`,
       hasDep: !!b.deposit, depShort: b.deposit ? `มัดจำ ${fmtB(b.deposit.amt)}` : '', depText: b.deposit ? `${fmtB(b.deposit.amt)} · ${b.deposit.method}` : 'ไม่มี', depColor: b.deposit ? '#2E5B57' : '#8A877F',
     };
   }
@@ -191,19 +199,18 @@ class Store {
     const b = this.state.bookings.find(x => x.id === bid); if (!b) return;
     if (!live(b)) { this.say('กรุณากู้คืนการจองก่อน'); return; }
     const e = this.eff(b); if (e.includes(tid)) return;
-    const c = this.clash(b.date, tid, b.start, b.start + b.dur, b.id);
-    if (c) { this.say(`โต๊ะ ${tid} ถูกจองโดย ${c.name} ${hm(c.start)}–${hm(c.start + c.dur)}`); return; }
     const full = e.length && this.seats(b) >= b.pax; const tables = full ? [tid] : [...e, tid];
-    this.saveB(b.id, { tables }); const st = this.seats(b, tables);
-    this.say(st >= b.pax ? `${b.name} → ${tables.join(' + ')} · ${hm(b.start)}–${hm(b.start + b.dur)}` : `${b.name} → ${tables.join(' + ')} · ขาดอีก ${b.pax - st} ที่ — ลากไปวางอีกโต๊ะเพื่อรวมโต๊ะ`);
+    const err = this.check({ ...b, tables }); if (err) { this.say(err); return; }
+    this.saveB(b.id, { tables }); const st = this.seats(b, tables), names = this.tnames(b.date, tables, ' + ');
+    this.say(st >= b.pax ? `${b.name} → ${names} · ${hm(b.start)}–${hm(b.start + b.dur)}` : `${b.name} → ${names} · ขาดอีก ${b.pax - st} ที่ — ลากไปวางอีกโต๊ะเพื่อรวมโต๊ะ`);
     this.setState({ selB: b.id });
   }
 
-  /** Save a time/table change if it keeps tables clash-free and the house under CAP. */
+  /** Save a time/table change if it keeps tables clash-free and the house/floor under capacity. */
   change(id: string, patch: BookingPatch) {
     const b = this.state.bookings.find(x => x.id === id); if (!b) return false;
     const nb = { ...b, ...patch, tables: patch.tables ? patch.tables : this.eff(b) };
-    const err = checkBooking(nb, this.day(b.date));
+    const err = this.check(nb);
     if (err) { this.say(err); return false; }
     this.saveB(id, patch); return true;
   }
@@ -214,7 +221,7 @@ class Store {
     if (st === 'seated' && b.date === today && now < b.start) p.start = Math.floor(now / 15) * 15;
     if (st === 'done' && b.date === today && now > b.start) p.dur = Math.max(30, Math.ceil((now - b.start) / 15) * 15);
     if (st === 'confirmed' && !live(b)) {
-      const err = checkBooking({ ...b, status: st, tables: [] }, this.day(b.date));
+      const err = this.check({ ...b, status: st, tables: [] });
       if (err) { this.say(err); return; }
     }
     this.saveB(b.id, p);
@@ -238,6 +245,25 @@ class Store {
     } catch (e) { this.fail(e); } finally { this.setState({ busy: false }); }
   }
 
+  /** Edit booking details (name, date, time, duration, party size…). Waits for the server, which re-checks capacity. */
+  async editBooking(id: string, patch: BookingPatch) {
+    const b = this.state.bookings.find(x => x.id === id); if (!b) return false;
+    if (!patch.date || patch.date === b.date) {
+      const err = this.check({ ...b, ...patch, tables: this.eff(b) });
+      if (err) { this.say(err); return false; }
+    }
+    this.setState({ busy: true }); this.pending++;
+    try {
+      const { booking } = await api.patchBooking(id, patch);
+      this.upsert(booking);
+      if (booking.date !== b.date) {
+        this.say(`ย้าย ${booking.name} ไป ${fmtD(booking.date)} ${hm(booking.start)} แล้ว — กรุณาจัดโต๊ะใหม่`);
+        this.openDate(booking.date); this.setState({ selB: booking.id, filter: 'open' });
+      } else this.say(`บันทึกการแก้ไข ${booking.no} แล้ว`);
+      return true;
+    } catch (e) { this.fail(e); return false; } finally { this.pending--; this.setState({ busy: false }); }
+  }
+
   // ---------- layouts ----------
   async useLayout(date: string, id: string) {
     const prev = this.state.dayLayout;
@@ -247,32 +273,56 @@ class Store {
       this.say(`ใช้ผัง “${this.state.layouts[id].name}” สำหรับ ${fmtD(date)}`);
     } catch (e) { this.setState({ dayLayout: prev }); this.fail(e); }
   }
+  startEdit() {
+    const s = this.state, id = this.layoutId(s.date), l = s.layouts[id];
+    this.setState({ edit: true, draft: structuredClone(l.tables), draftName: l.name, draftCap: structuredClone(l.capacity || DEFAULT_CAPACITY), selT: null, selB: null });
+  }
+  stopEdit() { this.setState({ edit: false, draft: null, draftName: '', draftCap: null, selT: null }); }
+
   async saveLayout(id: string) {
-    const draft = this.state.draft; if (!draft) return;
+    const { draft, draftCap, draftName } = this.state; if (!draft || !draftCap) return;
+    const name = draftName.trim(); if (!name) { this.say('กรุณาตั้งชื่อผัง'); return; }
     this.setState({ busy: true });
     try {
-      await api.saveLayout(id, draft);
-      this.setState(x => ({ layouts: { ...x.layouts, [id]: { ...x.layouts[id], tables: draft } }, edit: false, draft: null, selT: null }));
-      this.say(`บันทึก “${this.state.layouts[id].name}” แล้ว`);
+      await api.saveLayout(id, { name, tables: draft, capacity: draftCap });
+      this.setState(x => ({ layouts: { ...x.layouts, [id]: { name, tables: draft, capacity: draftCap } } }));
+      this.stopEdit();
+      this.say(`บันทึก “${name}” แล้ว`);
     } catch (e) { this.fail(e); } finally { this.setState({ busy: false }); }
   }
   async saveLayoutAs(name: string) {
-    const { draft, date } = this.state; if (!draft) return;
+    const { draft, draftCap, date } = this.state; if (!draft || !draftCap) return;
     this.setState({ busy: true });
     try {
-      const { id } = await api.createLayout(name, draft, date);
-      this.setState(x => ({ layouts: { ...x.layouts, [id]: { name, tables: draft } }, dayLayout: { ...x.dayLayout, [date]: id }, edit: false, draft: null, selT: null, newLayoutName: '' }));
+      const { id } = await api.createLayout({ name, tables: draft, capacity: draftCap, date });
+      this.setState(x => ({ layouts: { ...x.layouts, [id]: { name, tables: draft, capacity: draftCap } }, dayLayout: { ...x.dayLayout, [date]: id }, newLayoutName: '' }));
+      this.stopEdit();
       this.say(`บันทึก “${name}” และใช้กับ ${fmtD(date)} แล้ว`);
+    } catch (e) { this.fail(e); } finally { this.setState({ busy: false }); }
+  }
+  async deleteLayout(id: string) {
+    const l = this.state.layouts[id]; if (!l || id === 'daily') return;
+    this.setState({ busy: true });
+    try {
+      await api.deleteLayout(id);
+      this.setState(x => {
+        const layouts = { ...x.layouts }; delete layouts[id];
+        return { layouts, dayLayout: Object.fromEntries(Object.entries(x.dayLayout).filter(([, v]) => v !== id)) };
+      });
+      this.stopEdit();
+      this.say(`ลบผัง “${l.name}” แล้ว — วันที่เคยใช้ผังนี้กลับไปใช้ผังปกติ`);
     } catch (e) { this.fail(e); } finally { this.setState({ busy: false }); }
   }
 
   // ---------- navigation ----------
   openDate(d: string) {
-    this.setState({ date: d, selB: null, selT: null, edit: false, draft: null, time: defaultTime(d) });
+    this.stopEdit();
+    this.setState({ date: d, selB: null, time: defaultTime(d) });
     this.refreshWindow();
   }
   go(screen: AppState['screen'], extra: Partial<AppState> = {}) {
-    this.setState({ screen, edit: false, draft: null, ...extra });
+    this.stopEdit();
+    this.setState({ screen, ...extra });
     this.refreshWindow();
   }
 
@@ -300,7 +350,7 @@ class Store {
       if (mode === 'resize') { const dur = Math.max(30, b.dur + dm); if (this.change(b.id, { dur })) this.say(`${b.name} · ${fmtDur(dur)} (ถึง ${hm(b.start + dur)})`); return; }
       const target = this.rowAt(ev.clientY) || rowId; const start = Math.max(OPEN, Math.min(CLOSE - 30, b.start + dm));
       const tables = [...new Set(b.tables.map(t => (t === rowId ? target : t)))];
-      if (this.change(b.id, { start, tables })) this.say(`${b.name} → ${tables.join(' + ')} · ${hm(start)}–${hm(start + b.dur)}`);
+      if (this.change(b.id, { start, tables })) this.say(`${b.name} → ${this.tnames(b.date, tables, ' + ')} · ${hm(start)}–${hm(start + b.dur)}`);
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   }

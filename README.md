@@ -20,7 +20,7 @@ Stack: Vite + React (static) · one Vercel Function for the API (`api/index.ts` 
    npx vercel env pull .env.local
    npm run db:migrate
    ```
-   The migration is idempotent; re-run it after pulling schema changes.
+   The migration is idempotent; **re-run it after every update that changes `db/schema.sql`** (e.g. the per-layout capacity column).
 5. Redeploy (Deployments → ⋯ → Redeploy) so the new env vars are picked up. Open `/`, sign in, and share `/book`.
 
 ## Local development
@@ -37,8 +37,15 @@ anything else uses Neon's serverless driver.
 
 ## How it works
 
-- `shared/rules.ts` — booking rules used by both browser and API: 80 guests in house (checked every 15 min),
+- `shared/rules.ts` — booking rules used by both browser and API: guests-in-house limit (checked every 15 min),
   15-min table turnover buffer, slots, Bangkok time.
+- Capacity is set per layout in the layout editor: a total for the restaurant plus optional per-floor limits.
+  The total is checked on every booking; a floor limit is checked when tables are assigned
+  (a booking counts toward the floor of its first table). Layouts without a setting default to 80.
+- Staff can edit a booking's name, contact, date, time, duration, party size, channel and note. Moving it to
+  another date clears its tables (that day may use another layout).
+- Table names are editable (unique per floor). Bookings reference tables by a stable internal id, so renaming
+  never detaches a booking.
 - Every write runs in a transaction holding a per-date advisory lock, so two staff (or a guest and staff) can't
   double-book a table or overfill the house at the same moment. The browser checks first for instant feedback;
   the server has the final say and the UI rolls back with the server's reason if rejected.

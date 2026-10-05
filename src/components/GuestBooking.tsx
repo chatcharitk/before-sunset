@@ -15,7 +15,7 @@ export default function GuestBooking() {
       <div style={{ maxWidth: 300, display: 'grid', gap: 18, paddingTop: 30 }}>
         <div style={{ display: 'grid', gap: 8 }}>
           <span style={{ fontWeight: 600, fontSize: 22 }}>หน้าจองสำหรับลูกค้า</span>
-          <span style={{ fontSize: 14, color: C.muted, lineHeight: 1.6 }}>ลิงก์จากเว็บไซต์และโปรไฟล์ LINE / WhatsApp เวลาที่มีขีดฆ่าคือช่วงที่ลูกค้าในร้านจะเกิน 80 คน</span>
+          <span style={{ fontSize: 14, color: C.muted, lineHeight: 1.6 }}>ลิงก์จากเว็บไซต์และโปรไฟล์ LINE / WhatsApp เวลาที่มีขีดฆ่าคือช่วงที่ลูกค้าในร้านจะเกินจำนวนที่ผังโต๊ะของวันนั้นรับได้</span>
         </div>
         <div style={{ display: 'grid', gap: 6 }}>
           <span style={{ fontSize: 13, fontWeight: 500, color: C.muted }}>ลิงก์สำหรับลูกค้า</span>

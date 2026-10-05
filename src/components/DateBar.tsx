@@ -9,6 +9,7 @@ export default function DateBar() {
   const s = useApp();
   const dayLive = s.bookings.filter(b => b.date === s.date && live(b));
   const { pk, pkAt } = store.dayPeak(s.date);
+  const cap = store.capFor(s.date).total;
   const isToday = s.date === clock.today, isPast = s.date < clock.today;
   const dayGuests = (d: string) => s.bookings.filter(b => b.date === d && live(b)).reduce((a, b) => a + b.pax, 0);
 
@@ -36,7 +37,7 @@ export default function DateBar() {
         <span style={{ fontWeight: 600, fontSize: 20, color: C.ink, whiteSpace: 'nowrap' }}>{fmtD(s.date) + (isToday ? ' · วันนี้' : '')}</span>
         {isPast && <span style={{ fontSize: 12, background: C.seg, borderRadius: 4, padding: '2px 7px', whiteSpace: 'nowrap' }}>วันที่ผ่านมา</span>}
         <span style={{ whiteSpace: 'nowrap' }}>{dayLive.length} การจอง · {dayLive.reduce((a, b) => a + b.pax, 0)} คน</span>
-        <span style={{ whiteSpace: 'nowrap', color: pk >= 72 ? C.danger : C.accent }}>สูงสุด {pk}/80 เวลา {hm(pkAt)}</span>
+        <span style={{ whiteSpace: 'nowrap', color: pk >= cap * 0.9 ? C.danger : C.accent }}>สูงสุด {pk}/{cap} เวลา {hm(pkAt)}</span>
       </div>
     </div>
   );

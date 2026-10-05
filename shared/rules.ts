@@ -1,7 +1,8 @@
 // Booking rules shared by the browser (instant feedback) and the API (authoritative checks).
-import type { Booking, Status } from './types.js';
+import type { Booking, Capacity, Status, Table } from './types.js';
 
-export const CAP = 80; // max guests in the restaurant at once
+/** Used for layouts that have no capacity set. */
+export const DEFAULT_CAPACITY: Capacity = { total: 80, floors: {} };
 export const OPEN = 660; // 11:00
 export const CLOSE = 1380; // 23:00 (timeline end)
 export const STEP = 15; // capacity is checked every 15 minutes
@@ -55,18 +56,45 @@ export function findClash<T extends Slot>(day: T[], tid: string, s: number, e: n
   return day.find(b => b.id !== excl && live(b) && b.tables.includes(tid) && b.start < e + BUFFER && s < b.start + b.dur + BUFFER);
 }
 
+type TableRef = Pick<Table, 'id' | 'floor' | 'label'>;
+
+/** Display name for a table id, e.g. "1-T8"; falls back to the id. */
+export function tableName(id: string, tables: TableRef[]) {
+  const t = tables.find(x => x.id === id);
+  return t ? `${t.floor}-${t.label}` : id;
+}
+export const tableNames = (ids: string[], tables: TableRef[], sep = '+') => ids.map(id => tableName(id, tables)).join(sep);
+
+/** Floor a booking sits on: the floor of its first table in the layout (null if none). */
+export function bookingFloor(b: Pick<Booking, 'tables'>, tables: TableRef[]) {
+  for (const id of b.tables) { const t = tables.find(x => x.id === id); if (t) return t.floor; }
+  return null;
+}
+
+export const capColor = (v: number, cap: number) => (v >= cap * 0.9 ? '#A3322A' : v >= cap * 0.7 ? '#D98A5F' : '#E9C3AA');
+
 /**
- * Returns a Thai error message if `b` would double-book a table or push the house over CAP,
- * otherwise null. `tableIds` limits the clash check to tables in the day's layout.
+ * Returns a Thai error message if `b` would double-book a table, push the house over the layout's total,
+ * or push its floor over the floor limit; otherwise null. `tables` is the day's layout.
  */
-export function checkBooking(b: Slot & { name?: string }, day: (Slot & { name: string })[], tableIds?: Set<string>): string | null {
+export function checkBooking(b: Slot & { name?: string }, day: (Slot & { name: string })[], ctx: { cap: Capacity; tables?: TableRef[] }): string | null {
   if (!live(b)) return null;
+  const { cap, tables } = ctx;
+  const ids = tables ? new Set(tables.map(t => t.id)) : null;
   for (const t of b.tables) {
-    if (tableIds && !tableIds.has(t)) continue;
+    if (ids && !ids.has(t)) continue;
     const c = findClash(day, t, b.start, b.start + b.dur, b.id);
-    if (c) return `ชนกับ ${c.name} ที่โต๊ะ ${t} (${hm(c.start)}–${hm(c.start + c.dur)} + เตรียมโต๊ะ ${BUFFER} นาที)`;
+    if (c) return `ชนกับ ${c.name} ที่โต๊ะ ${tables ? tableName(t, tables) : t} (${hm(c.start)}–${hm(c.start + c.dur)} + เตรียมโต๊ะ ${BUFFER} นาที)`;
   }
   const pk = peakIn(day, b.start, b.start + b.dur, b.id) + b.pax;
-  if (pk > CAP) return `ลูกค้าในร้านจะเป็น ${pk} คน — เกินเพดาน ${CAP} คน`;
+  if (pk > cap.total) return `ลูกค้าในร้านจะเป็น ${pk} คน — เกินเพดาน ${cap.total} คน`;
+  if (tables) {
+    const f = bookingFloor(b, tables), lim = f != null ? cap.floors[String(f)] : 0;
+    if (f != null && lim > 0) {
+      const onFloor = day.filter(x => bookingFloor(x, tables) === f);
+      const fp = peakIn(onFloor, b.start, b.start + b.dur, b.id) + b.pax;
+      if (fp > lim) return `ชั้น ${f} จะมีลูกค้า ${fp} คน — เกินเพดานชั้นนี้ ${lim} คน`;
+    }
+  }
   return null;
 }

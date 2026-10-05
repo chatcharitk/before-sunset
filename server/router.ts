@@ -1,9 +1,9 @@
 // All API routes. Deployed as one Vercel Function (api/index.ts) and mounted by Vite in dev.
 import type { Booking } from '../shared/types.js';
-import { CAP, GUEST_DAYS, GUEST_LEAD_MIN, SLOTS, addDays, checkBooking, durDefault, live, peakIn, venueNow } from '../shared/rules.js';
-import { bookingPatch, dayLayoutBody, guestBookingBody, loginBody, newLayoutBody, staffBookingBody, tablesBody } from '../shared/schemas.js';
+import { GUEST_DAYS, GUEST_LEAD_MIN, SLOTS, addDays, checkBooking, durDefault, live, peakIn, venueNow } from '../shared/rules.js';
+import { bookingPatch, dayLayoutBody, guestBookingBody, layoutUpdateBody, loginBody, newLayoutBody, staffBookingBody } from '../shared/schemas.js';
 import { checkPassword, clearCookie, isStaff, requireStaff, sessionCookie } from './auth.js';
-import { BOOKING_COLS, dayBookings, db, layoutTableIds, lockDate, nextBookingNo, rateLimit, tx } from './db.js';
+import { BOOKING_COLS, dayBookings, dayLayout, db, lockDate, nextBookingNo, rateLimit, tx } from './db.js';
 import { HttpError, body, clientIp, json } from './http.js';
 
 type Handler = (req: Request, params: string[], url: URL) => Promise<Response>;
@@ -25,9 +25,10 @@ const routes: [string, RegExp, Handler][] = [
     const date = url.searchParams.get('date') || '', pax = Number(url.searchParams.get('pax'));
     if (!DATE.test(date) || !Number.isInteger(pax) || pax < 1) throw new HttpError(400, 'invalid date or pax');
     const { today, now } = venueNow();
-    const day = date >= today && date < addDays(today, GUEST_DAYS) ? await dayBookings(db, date) : null;
+    const open = date >= today && date < addDays(today, GUEST_DAYS);
+    const [day, { capacity }] = open ? await Promise.all([dayBookings(db, date), dayLayout(db, date)]) : [null, { capacity: { total: 0 } }];
     const dur = durDefault(pax);
-    const slots = SLOTS.map(t => ({ time: t, ok: !!day && !(date === today && t <= now + GUEST_LEAD_MIN) && peakIn(day, t, t + dur) + pax <= CAP }));
+    const slots = SLOTS.map(t => ({ time: t, ok: !!day && !(date === today && t <= now + GUEST_LEAD_MIN) && peakIn(day, t, t + dur) + pax <= capacity.total }));
     return json({ date, slots });
   }],
   ['POST', /^public\/bookings$/, async req => {
@@ -39,9 +40,9 @@ const routes: [string, RegExp, Handler][] = [
     const note = [g.occasion !== 'ไม่มี' ? g.occasion : '', g.zone !== 'ไม่ระบุ' ? 'ขอ' + g.zone : '', g.diets.join(', '), g.note].filter(Boolean).join(' · ');
     const b = await tx(async q => {
       await lockDate(q, g.date);
-      const day = await dayBookings(q, g.date);
+      const [day, { capacity }] = await Promise.all([dayBookings(q, g.date), dayLayout(q, g.date)]);
       const dur = durDefault(g.pax);
-      if (peakIn(day, g.time, g.time + dur) + g.pax > CAP) throw new HttpError(409, 'ขออภัย เวลานี้เต็มแล้ว กรุณาเลือกเวลาอื่น');
+      if (peakIn(day, g.time, g.time + dur) + g.pax > capacity.total) throw new HttpError(409, 'ขออภัย เวลานี้เต็มแล้ว กรุณาเลือกเวลาอื่น');
       const no = await nextBookingNo(q, g.date);
       const [row] = await q.query<Booking>(
         `insert into bookings (id, date, name, pax, start_min, dur, channel, phone, email, contact_via, note)
@@ -65,9 +66,9 @@ const routes: [string, RegExp, Handler][] = [
     const f = await body(req, staffBookingBody);
     const b = await tx(async q => {
       await lockDate(q, f.date);
-      const day = await dayBookings(q, f.date);
+      const [day, { capacity }] = await Promise.all([dayBookings(q, f.date), dayLayout(q, f.date)]);
       const after = peakIn(day, f.start, f.start + f.dur) + f.pax;
-      if (after > CAP) throw new HttpError(409, `การจองนี้จะเกินเพดาน ${CAP} คน (${after} คน)`);
+      if (after > capacity.total) throw new HttpError(409, `การจองนี้จะเกินเพดาน ${capacity.total} คน (${after} คน)`);
       const no = await nextBookingNo(q, f.date);
       const [row] = await q.query<Booking>(
         `insert into bookings (id, date, name, pax, start_min, dur, channel, phone, note)
@@ -82,22 +83,27 @@ const routes: [string, RegExp, Handler][] = [
     const p = await body(req, bookingPatch);
     const found = await db.query<{ date: string }>(`select date::text as date from bookings where id = $1`, [id]);
     if (!found.length) throw new HttpError(404, 'ไม่พบการจองนี้');
+    const from = found[0].date, to = p.date ?? from;
     const b = await tx(async q => {
-      await lockDate(q, found[0].date);
-      const day = await dayBookings(q, found[0].date);
-      const cur = day.find(x => x.id === id)!;
-      const nb = { ...cur, ...p };
+      for (const d of [...new Set([from, to])].sort()) await lockDate(q, d); // fixed order: no deadlocks
+      const cur = (await dayBookings(q, from)).find(x => x.id === id);
+      if (!cur) throw new HttpError(409, 'การจองนี้เพิ่งถูกแก้ไข กรุณาลองใหม่');
+      const moved = to !== from;
+      // A booking moved to another day loses its tables: that day may use a different layout.
+      const nb = { ...cur, ...p, date: to, ...(moved ? { tables: [] as string[] } : {}) };
+      if (nb.status === 'noshow' || nb.status === 'cancelled') nb.tables = [];
       // Seating / settling a party reflects what happened on the floor, so it is never blocked.
       const floorEvent = p.status === 'seated' || p.status === 'done';
-      const becomesLive = live(nb) && (!live(cur) || p.start !== undefined || p.dur !== undefined || p.tables !== undefined);
-      if (becomesLive && !floorEvent) {
-        const err = checkBooking(nb, day, await layoutTableIds(q, cur.date));
+      const affects = moved || !live(cur) || ['start', 'dur', 'tables', 'pax'].some(k => k in p);
+      if (live(nb) && affects && !floorEvent) {
+        const [day, layout] = await Promise.all([dayBookings(q, to), dayLayout(q, to)]);
+        const err = checkBooking(nb, day, { cap: layout.capacity, tables: layout.tables });
         if (err) throw new HttpError(409, err);
       }
-      if (nb.status === 'noshow' || nb.status === 'cancelled') nb.tables = [];
       const [row] = await q.query<Booking>(
-        `update bookings set start_min = $2, dur = $3, tables = $4, status = $5, updated_at = now() where id = $1 returning ${BOOKING_COLS}`,
-        [id, nb.start, nb.dur, nb.tables, nb.status]);
+        `update bookings set date = $2, start_min = $3, dur = $4, tables = $5, status = $6, name = $7, pax = $8, phone = $9, note = $10,
+           channel = $11, updated_at = now() where id = $1 returning ${BOOKING_COLS}`,
+        [id, nb.date, nb.start, nb.dur, nb.tables, nb.status, nb.name, nb.pax, nb.phone, nb.note, nb.channel]);
       return row;
     });
     return json({ booking: b });
@@ -130,26 +136,35 @@ const routes: [string, RegExp, Handler][] = [
   ['GET', /^layouts$/, async req => {
     requireStaff(req);
     const [layouts, days] = await Promise.all([
-      db.query<{ id: string; name: string; tables: unknown }>(`select id, name, tables from layouts order by created_at`),
+      db.query<{ id: string; name: string; tables: unknown; capacity: unknown }>(`select id, name, tables, capacity from layouts order by created_at`),
       db.query<{ date: string; layout_id: string }>(`select date::text as date, layout_id from day_layouts`),
     ]);
     return json({
-      layouts: Object.fromEntries(layouts.map(l => [l.id, { name: l.name, tables: l.tables }])),
+      layouts: Object.fromEntries(layouts.map(l => [l.id, { name: l.name, tables: l.tables, capacity: l.capacity }])),
       dayLayout: Object.fromEntries(days.map(d => [d.date, d.layout_id])),
     });
   }],
   ['PUT', /^layouts\/([\w-]+)$/, async (req, [id]) => {
     requireStaff(req);
-    const { tables } = await body(req, tablesBody);
-    const r = await db.query(`update layouts set tables = $2, updated_at = now() where id = $1 returning id`, [id, JSON.stringify(tables)]);
+    const { name, tables, capacity } = await body(req, layoutUpdateBody);
+    const r = await db.query(`update layouts set name = $2, tables = $3, capacity = $4, updated_at = now() where id = $1 returning id`,
+      [id, name, JSON.stringify(tables), JSON.stringify(capacity)]);
+    if (!r.length) throw new HttpError(404, 'ไม่พบผังนี้');
+    return json({ ok: true });
+  }],
+  ['DELETE', /^layouts\/([\w-]+)$/, async (req, [id]) => {
+    requireStaff(req);
+    if (id === 'daily') throw new HttpError(400, 'ลบผังหลักไม่ได้');
+    // day_layouts rows cascade, so those days fall back to the daily layout.
+    const r = await db.query(`delete from layouts where id = $1 returning id`, [id]);
     if (!r.length) throw new HttpError(404, 'ไม่พบผังนี้');
     return json({ ok: true });
   }],
   ['POST', /^layouts$/, async req => {
     requireStaff(req);
-    const { name, tables, date } = await body(req, newLayoutBody);
+    const { name, tables, capacity, date } = await body(req, newLayoutBody);
     const id = 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    await db.query(`insert into layouts (id, name, tables) values ($1, $2, $3)`, [id, name, JSON.stringify(tables)]);
+    await db.query(`insert into layouts (id, name, tables, capacity) values ($1, $2, $3, $4)`, [id, name, JSON.stringify(tables), JSON.stringify(capacity)]);
     if (date) await db.query(`insert into day_layouts (date, layout_id) values ($1, $2) on conflict (date) do update set layout_id = excluded.layout_id`, [date, id]);
     return json({ id }, 201);
   }],

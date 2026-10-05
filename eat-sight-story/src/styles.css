@@ -1,0 +1,7 @@
+body { margin: 0; background: #F6F5F2; color: #1C1B19; font-family: 'Geist', 'IBM Plex Sans Thai', sans-serif; }
+* { box-sizing: border-box; }
+a { color: #B8471C; }
+a:hover { color: #8E3412; }
+input, textarea, button { font-family: inherit; }
+input[type=range] { accent-color: #B8471C; }
+.hist-row:hover { background: #F6F5F2; }

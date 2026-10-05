@@ -8,7 +8,7 @@ export const MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.�
 
 export const d2o = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
 export const fmtD = (s: string) => { const o = d2o(s); return `${DOW[o.getUTCDay()]} ${o.getUTCDate()} ${MON[o.getUTCMonth()]}`; };
-export const fmtDur = (m: number) => (m % 60 ? `${Math.floor(m / 60)} ชม. ${m % 60} น.` : `${m / 60} ชม.`);
+export const fmtDur = (m: number) => (m < 60 ? `${m} น.` : m % 60 ? `${Math.floor(m / 60)} ชม. ${m % 60} น.` : `${m / 60} ชม.`);
 export const fmtB = (n: number) => '฿' + n.toLocaleString('en-US');
 
 /** Restaurant-local (Bangkok) date and minutes since midnight. Refreshed by `tickClock`. */

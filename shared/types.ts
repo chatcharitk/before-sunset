@@ -35,7 +35,10 @@ export interface Table {
   rot: number;
 }
 
-export interface Layout { name: string; tables: Table[] }
+/** Guests allowed in house at once. Floor limits are optional (missing or 0 = no floor limit). */
+export interface Capacity { total: number; floors: Record<string, number> }
+
+export interface Layout { name: string; tables: Table[]; capacity: Capacity }
 
 export interface DragState { id: string; rowId: string; mode: 'move' | 'resize'; dm: number; dy: number }
 
@@ -88,6 +91,9 @@ export interface AppState {
   filter: 'open' | 'all';
   edit: boolean;
   draft: Table[] | null;
+  /** Layout name and capacity being edited alongside `draft`. */
+  draftName: string;
+  draftCap: Capacity | null;
   selB: string | null;
   selT: string | null;
   drag: DragState | null;

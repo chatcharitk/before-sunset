@@ -1,6 +1,6 @@
 import type { Channel } from '../types';
 
-export { CAP, CLOSE, OPEN } from '../../shared/rules';
+export { CLOSE, OPEN } from '../../shared/rules';
 export const PX = 1.5; // timeline px per minute
 export const LABW = 84; // timeline row-label width
 

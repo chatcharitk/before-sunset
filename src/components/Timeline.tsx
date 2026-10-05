@@ -1,7 +1,8 @@
 import { Fragment } from 'react';
 import type { DispKind } from '../types';
 import { store, useApp } from '../store';
-import { C, CAP, LABW, MONO, OPEN, PX } from '../lib/constants';
+import { C, LABW, MONO, OPEN, PX } from '../lib/constants';
+import { capColor } from '../../shared/rules';
 import { live } from '../../shared/rules';
 import { clock, hm } from '../lib/time';
 
@@ -17,6 +18,7 @@ export default function Timeline() {
   const tables = store.tablesFor(s.date);
   const dayLive = s.bookings.filter(b => b.date === s.date && live(b));
   const { curve } = store.dayPeak(s.date);
+  const cap = store.capFor(s.date);
 
   // Row geometry is recorded so a dragged bar can find the row under the pointer.
   const tops: { id: string; top: number; h: number }[] = [];
@@ -48,10 +50,10 @@ export default function Timeline() {
               <span style={{ fontSize: 11, color: C.muted }}>ในร้าน</span>
             </div>
             <div style={{ position: 'absolute', left: LABW, right: 0, bottom: 60, borderTop: '1px dashed #D9A08A' }} />
-            <span style={{ position: 'absolute', right: 8, bottom: 62, fontSize: 10, color: C.danger }}>สูงสุด 80</span>
+            <span style={{ position: 'absolute', right: 8, bottom: 62, fontSize: 10, color: C.danger }}>สูงสุด {cap.total}</span>
             {curve.map((v, i) => (
               <div key={i} title={`${hm(OPEN + i * 15)} · ${v} คน`}
-                style={{ position: 'absolute', bottom: 22, left: LABW + i * 15 * PX + 1, width: 20, height: Math.max(1, v / CAP * 38), background: v >= 72 ? C.danger : v >= 56 ? '#D98A5F' : '#E9C3AA', borderRadius: '3px 3px 0 0' }} />
+                style={{ position: 'absolute', bottom: 22, left: LABW + i * 15 * PX + 1, width: 20, height: Math.max(1, Math.min(44, v / cap.total * 38)), background: capColor(v, cap.total), borderRadius: '3px 3px 0 0' }} />
             ))}
             {Array.from({ length: 12 }, (_, i) => (
               <span key={i} style={{ position: 'absolute', bottom: 4, left: LABW + i * 60 * PX, fontFamily: MONO, fontSize: 11, color: C.muted, paddingLeft: 4, borderLeft: `1px solid ${C.line}`, lineHeight: '14px' }}>{hm(OPEN + i * 60)}</span>
@@ -62,7 +64,7 @@ export default function Timeline() {
             {floors.map(({ f, ft }) => (
               <Fragment key={f}>
                 <div style={{ height: 30, background: C.bg, borderBottom: `1px solid ${C.line}`, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ position: 'sticky', left: 0, padding: '0 10px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>ชั้น {f} · {ft.reduce((a, t) => a + t.seats, 0)} ที่นั่ง</span>
+                  <span style={{ position: 'sticky', left: 0, padding: '0 10px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>ชั้น {f} · {ft.reduce((a, t) => a + t.seats, 0)} ที่นั่ง{cap.floors[f] ? ` · รับพร้อมกันสูงสุด ${cap.floors[f]} คน` : ''}</span>
                 </div>
                 {ft.map(t => (
                   <div key={t.id} {...store.dropTargetHandlers(t.id)}

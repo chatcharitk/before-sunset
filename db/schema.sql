@@ -40,3 +40,6 @@ create table if not exists rate_hits (
   at   timestamptz not null default now()
 );
 create index if not exists rate_hits_key_at_idx on rate_hits (key, at);
+
+-- v2: per-layout capacity (total guests in house + optional per-floor limits).
+alter table layouts add column if not exists capacity jsonb not null default '{"total":80,"floors":{}}';
