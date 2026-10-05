@@ -1,4 +1,5 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect } from 'react';
+import NowButton from './NowButton';
 import type { DispKind } from '../types';
 import { store, useApp } from '../store';
 import { C, LABW, MONO, OPEN, PX } from '../lib/constants';
@@ -31,17 +32,21 @@ export default function Timeline() {
   });
   store.rowTops = tops;
 
+  // Opening today's timeline scrolls to the current time.
+  useEffect(() => { if (s.date === clock.today) store.scrollTimelineToNow(); }, [s.date]);
+
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px 14px', flexWrap: 'wrap', fontSize: 12, color: C.muted }}>
         <span style={{ fontSize: 13, color: C.ink, fontWeight: 500 }}>ลากการจองไปวางที่แถวโต๊ะ · ลากแถบเพื่อย้าย · ลากขอบขวาเพื่อปรับเวลา</span>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           {LEGEND.map(([c, l]) => (
             <span key={l} style={{ display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}><span style={{ width: 11, height: 11, background: c, borderRadius: 3 }} />{l}</span>
           ))}
+          <NowButton />
         </div>
       </div>
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', background: '#FFFFFF', border: `1px solid ${C.line3}`, borderRadius: 16 }}>
+      <div ref={el => { store.timelineEl = el; }} style={{ flex: 1, minHeight: 0, overflow: 'auto', background: '#FFFFFF', border: `1px solid ${C.line3}`, borderRadius: 16 }}>
         <div style={{ position: 'relative', width: LABW + 720 * PX }}>
           {/* capacity sparkline + hour axis */}
           <div style={{ position: 'sticky', top: 0, zIndex: 4, height: 74, background: '#FFFFFF', borderBottom: `1px solid ${C.line}` }}>

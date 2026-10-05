@@ -1,10 +1,11 @@
 import type { Booking, DispKind, Table } from '../types';
 import { CONFIG } from '../config';
-import { store, useApp } from '../store';
+import { TIME_MAX, TIME_MIN, store, useApp } from '../store';
+import NowButton from './NowButton';
 import { C, MONO, seg } from '../lib/constants';
 import { ROOMS, RS, chairSpots, tableSize } from '../lib/floor';
 import { live } from '../../shared/rules';
-import { clock, hm } from '../lib/time';
+import { hm } from '../lib/time';
 
 const TABLE_FILL: Partial<Record<DispKind | 'free', [string, string]>> = {
   free: ['#FFFFFF', '#1C1B19'], partial: ['#E3B26A', '#1C1B19'], confirmed: ['#B8471C', '#fff'], late: ['#B8471C', '#fff'],
@@ -56,11 +57,8 @@ export default function FloorPlan() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: '#FFFFFF', border: `1px solid ${C.line3}`, borderRadius: 12, padding: '8px 14px' }}>
         <span style={{ fontSize: 12, color: C.muted, whiteSpace: 'nowrap' }}>แสดงเวลา</span>
         <span style={{ fontFamily: MONO, fontSize: 18, fontWeight: 500, minWidth: 52 }}>{hm(T)}</span>
-        <input type="range" min={660} max={1320} step={15} value={T} onChange={e => store.setState({ time: +e.target.value })} style={{ flex: 1, minWidth: 80 }} />
-        {s.date === clock.today && (
-          <button onClick={() => store.setState({ time: Math.ceil(clock.now / 15) * 15 })}
-            style={{ border: `1px solid ${C.line2}`, borderRadius: 8, background: '#FFFFFF', padding: '6px 10px', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' }}>ตอนนี้</button>
-        )}
+        <input type="range" min={TIME_MIN} max={TIME_MAX} step={15} value={T} onChange={e => store.setState({ time: +e.target.value })} style={{ flex: 1, minWidth: 80 }} />
+        <NowButton />
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>

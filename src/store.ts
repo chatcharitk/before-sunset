@@ -3,13 +3,17 @@ import type { DragEvent as RDragEvent, PointerEvent as RPointerEvent } from 'rea
 import type { AppState, Booking, Capacity, Disp, FormState, Status, Table } from './types';
 import { api, type BookingPatch } from './api';
 import { CLOSE, DEFAULT_CAPACITY, OPEN, clampDur, checkBooking, guestCurve, live, peakIn, tableName, tableNames } from '../shared/rules';
-import { CH, PX } from './lib/constants';
+import { CH, LABW, PX } from './lib/constants';
 import { addD, clock, fmtB, fmtD, fmtDur, hm, tickClock } from './lib/time';
 
 type Patch = Partial<AppState> | ((s: AppState) => Partial<AppState>);
 
 const POLL_MS = 30_000;
-const defaultTime = (d: string) => (d === clock.today ? Math.min(1320, Math.max(660, Math.ceil(clock.now / 15) * 15)) : 1140);
+/** Floor-plan time slider range. */
+export const TIME_MIN = OPEN, TIME_MAX = CLOSE - 15;
+/** Current time rounded down to the 15-min step, within the slider range. */
+const nowSlot = () => Math.min(TIME_MAX, Math.max(TIME_MIN, Math.floor(clock.now / 15) * 15));
+const defaultTime = (d: string) => (d === clock.today ? nowSlot() : 1140);
 
 export const blankForm = (): FormState => ({ channel: 'Phone', name: '', phone: '', pax: 2, date: clock.today, time: 1170, dur: null, note: '' });
 
@@ -320,6 +324,24 @@ class Store {
     this.setState({ date: d, selB: null, time: defaultTime(d) });
     this.refreshWindow();
   }
+  /** Jump to today at the current time (floor plan slider + timeline scroll). */
+  goNow() {
+    tickClock();
+    if (this.state.date !== clock.today) this.openDate(clock.today);
+    this.setState({ time: nowSlot() });
+    this.scrollTimelineToNow();
+  }
+  /** Timeline scroll container; set by Timeline. */
+  timelineEl: HTMLDivElement | null = null;
+  scrollTimelineToNow() {
+    // After React has rendered the (possibly new) day.
+    setTimeout(() => {
+      const el = this.timelineEl; if (!el) return;
+      const x = LABW + (Math.min(CLOSE, Math.max(OPEN, clock.now)) - OPEN) * PX;
+      el.scrollTo({ left: Math.max(0, x - (el.clientWidth - LABW) / 3), behavior: document.hidden ? 'auto' : 'smooth' });
+    }, 0);
+  }
+
   go(screen: AppState['screen'], extra: Partial<AppState> = {}) {
     this.stopEdit();
     this.setState({ screen, ...extra });
