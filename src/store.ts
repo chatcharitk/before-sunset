@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { DragEvent as RDragEvent, PointerEvent as RPointerEvent } from 'react';
-import type { AppState, Booking, Capacity, Disp, FormState, Status, Table } from './types';
+import type { AppState, Booking, Capacity, Disp, DispKind, FormState, Status, Table } from './types';
+import { STATUS } from './lib/status';
 import { api, type BookingPatch } from './api';
 import { CLOSE, DEFAULT_CAPACITY, OPEN, clampDur, checkBooking, guestCurve, live, peakIn, tableName, tableNames } from '../shared/rules';
 import { CH, LABW, PX } from './lib/constants';
@@ -161,17 +162,18 @@ class Store {
 
   disp(b: Booking): Disp {
     const { today, now } = clock;
-    if (b.status === 'cancelled') return { k: 'cancelled', label: 'ยกเลิก', c: '#8A877F', bg: '#EFEEEA' };
-    if (b.status === 'noshow') return { k: 'noshow', label: 'ไม่มาตามนัด', c: '#A3322A', bg: '#F6DEDB' };
-    if (b.status === 'done') return { k: 'done', label: 'เสร็จแล้ว', c: '#6B6862', bg: '#EFEEEA' };
+    const d = (k: DispKind, label: string): Disp => ({ k, label, c: STATUS[k].chipInk, bg: STATUS[k].chipBg });
+    if (b.status === 'cancelled') return d('cancelled', 'ยกเลิก');
+    if (b.status === 'noshow') return d('noshow', 'ไม่มาตามนัด');
+    if (b.status === 'done') return d('done', 'เสร็จแล้ว');
     const isToday = b.date === today;
-    if (b.status === 'seated') return isToday && now > b.start + b.dur ? { k: 'over', label: `เกินเวลา ${now - b.start - b.dur} นาที`, c: '#A3322A', bg: '#F6DEDB' } : { k: 'seated', label: 'นั่งแล้ว', c: '#2E5B57', bg: '#D3E6E2' };
+    if (b.status === 'seated') return isToday && now > b.start + b.dur ? d('over', `เกินเวลา ${now - b.start - b.dur} นาที`) : d('seated', 'Check in แล้ว');
     const e = this.eff(b);
-    if (!e.length) return isToday && now > b.start + 15 ? { k: 'late', label: 'มาสาย · ยังไม่มีโต๊ะ', c: '#A3322A', bg: '#F6DEDB' } : { k: 'needs', label: 'รอจัดโต๊ะ', c: '#A3322A', bg: '#F6DEDB' };
+    if (!e.length) return isToday && now > b.start + 15 ? d('late', 'มาสาย · ยังไม่มีโต๊ะ') : d('needs', 'รอจัดโต๊ะ');
     const st = this.seats(b);
-    if (st < b.pax) return { k: 'partial', label: `${this.tnames(b.date, e)} · ขาดอีก ${b.pax - st} ที่`, c: '#8A6212', bg: '#F4E6C8' };
-    if (isToday && now > b.start + 15) return { k: 'late', label: `มาสาย · ${this.tnames(b.date, e)}`, c: '#A3322A', bg: '#F6DEDB' };
-    return { k: 'confirmed', label: `ยืนยัน · ${this.tnames(b.date, e)}`, c: '#B8471C', bg: '#F3DCCD' };
+    if (st < b.pax) return d('partial', `${this.tnames(b.date, e)} · ขาดอีก ${b.pax - st} ที่`);
+    if (isToday && now > b.start + 15) return d('late', `มาสาย · ${this.tnames(b.date, e)}`);
+    return d('confirmed', `ยืนยัน · ${this.tnames(b.date, e)}`);
   }
 
   /** Display-ready booking fields shared by list, panel and history. */

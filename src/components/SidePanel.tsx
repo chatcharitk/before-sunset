@@ -4,6 +4,7 @@ import { store, useApp } from '../store';
 import { C, CH, MONO } from '../lib/constants';
 import { RD, mk } from '../lib/floor';
 import { CLOSE, OPEN, live } from '../../shared/rules';
+import { STATUS } from '../lib/status';
 import { clock, fmtB, fmtD, fmtDur, hm } from '../lib/time';
 
 export default function SidePanel() {
@@ -22,10 +23,10 @@ function DaySummary({ s }: { s: AppState }) {
   const pkColor = pk >= cap.total * 0.9 ? C.danger : C.accent;
   const isToday = s.date === clock.today;
 
-  const stats: { k: string; v: string; color: string }[] = [{ k: 'รอจัดโต๊ะ', v: String(dayB.filter(b => live(b) && b.status === 'confirmed' && store.seats(b) < b.pax).length), color: C.danger }];
+  const stats: { k: string; v: string; color: string }[] = [{ k: 'รอจัดโต๊ะ', v: String(dayB.filter(b => live(b) && b.status === 'confirmed' && store.seats(b) < b.pax).length), color: STATUS.needs.chipInk }];
   if (isToday) {
-    stats.push({ k: 'นั่งอยู่ตอนนี้', v: `${dayB.filter(b => b.status === 'seated').reduce((a, b) => a + b.pax, 0)} คน`, color: C.teal });
-    stats.push({ k: 'เกินเวลา / มาสาย', v: String(dayB.filter(b => { const k = store.disp(b).k; return k === 'over' || k === 'late'; }).length), color: C.danger });
+    stats.push({ k: 'Check in อยู่ตอนนี้', v: `${dayB.filter(b => b.status === 'seated').reduce((a, b) => a + b.pax, 0)} คน`, color: STATUS.seated.chipInk });
+    stats.push({ k: 'เกินเวลา / มาสาย', v: String(dayB.filter(b => { const k = store.disp(b).k; return k === 'over' || k === 'late'; }).length), color: STATUS.late.chipInk });
   }
   stats.push({ k: 'ไม่มาตามนัด', v: String(dayB.filter(b => b.status === 'noshow').length), color: C.ink });
   stats.push({ k: 'ยกเลิก', v: String(dayB.filter(b => b.status === 'cancelled').length), color: C.ink });
@@ -67,7 +68,7 @@ function DaySummary({ s }: { s: AppState }) {
 
 type ActionKind = 'primary' | 'dark' | 'outline' | 'danger';
 const ACTION_STYLE: Record<ActionKind, CSSProperties> = {
-  primary: { background: C.teal, color: '#fff', border: 0 },
+  primary: { background: STATUS.seated.fill, color: '#fff', border: 0 },
   dark: { background: C.ink, color: '#fff', border: 0 },
   outline: { background: '#FFFFFF', color: C.ink, border: `1px solid ${C.line2}` },
   danger: { background: 'transparent', color: C.danger, border: 0 },

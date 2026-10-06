@@ -66,23 +66,24 @@ export function tableSize(t: Table) {
 
 export interface Chair { l: string; t: string; w: string; h: string }
 
-/** Chair positions around a table, relative to the table box. */
-export function chairSpots(t: Table): Chair[] {
-  const n = t.seats, o: Chair[] = [];
+/** Chair positions around a table, relative to the table box. `k` scales chair size/offset (1 = 640px-wide plan). */
+export function chairSpots(t: Table, k = 1): Chair[] {
+  const n = t.seats, o: Chair[] = [], px = (v: number) => `${+(v * k).toFixed(2)}px`;
+  const off = 8 * k;
   if (t.shape === 'round') {
     for (let i = 0; i < n; i++) {
       const a = Math.PI + i * 2 * Math.PI / n, c = Math.cos(a), s = Math.sin(a);
-      o.push({ l: `calc(${50 + 50 * c}% + ${8 * c}px)`, t: `calc(${50 + 50 * s}% + ${8 * s}px)`, w: '12px', h: '12px' });
+      o.push({ l: `calc(${50 + 50 * c}% + ${off * c}px)`, t: `calc(${50 + 50 * s}% + ${off * s}px)`, w: px(12), h: px(12) });
     }
     return o;
   }
-  const k = Math.ceil(n / 2), m = n - k;
+  const half = Math.ceil(n / 2), m = n - half;
   if (t.chairs === 'lr') {
-    for (let i = 0; i < k; i++) o.push({ l: '-8px', t: `${(i + 0.5) / k * 100}%`, w: '10px', h: '14px' });
-    for (let i = 0; i < m; i++) o.push({ l: 'calc(100% + 8px)', t: `${(i + 0.5) / m * 100}%`, w: '10px', h: '14px' });
+    for (let i = 0; i < half; i++) o.push({ l: `-${off}px`, t: `${(i + 0.5) / half * 100}%`, w: px(10), h: px(14) });
+    for (let i = 0; i < m; i++) o.push({ l: `calc(100% + ${off}px)`, t: `${(i + 0.5) / m * 100}%`, w: px(10), h: px(14) });
     return o;
   }
-  for (let i = 0; i < k; i++) o.push({ l: `${(i + 0.5) / k * 100}%`, t: '-8px', w: '14px', h: '10px' });
-  for (let i = 0; i < m; i++) o.push({ l: `${(i + 0.5) / m * 100}%`, t: 'calc(100% + 8px)', w: '14px', h: '10px' });
+  for (let i = 0; i < half; i++) o.push({ l: `${(i + 0.5) / half * 100}%`, t: `-${off}px`, w: px(14), h: px(10) });
+  for (let i = 0; i < m; i++) o.push({ l: `${(i + 0.5) / m * 100}%`, t: `calc(100% + ${off}px)`, w: px(14), h: px(10) });
   return o;
 }

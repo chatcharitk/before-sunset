@@ -1,18 +1,12 @@
 import { Fragment, useEffect } from 'react';
 import NowButton from './NowButton';
-import type { DispKind } from '../types';
 import { store, useApp } from '../store';
 import { C, LABW, MONO, OPEN, PX } from '../lib/constants';
 import { capColor } from '../../shared/rules';
 import { live } from '../../shared/rules';
 import { clock, hm } from '../lib/time';
-
-const BAR_FILL: Partial<Record<DispKind, [string, string]>> = {
-  confirmed: ['#B8471C', '#FFFFFF'], late: ['#B8471C', '#FFFFFF'], partial: ['#E3B26A', '#1C1B19'],
-  seated: ['#2E5B57', '#FFFFFF'], over: ['#2E5B57', '#FFFFFF'], done: ['#E3E1DC', '#6B6862'],
-};
-
-const LEGEND: [string, string][] = [['#B8471C', 'ยืนยันแล้ว'], ['#E3B26A', 'ต้องรวมโต๊ะ'], ['#2E5B57', 'นั่งแล้ว'], ['#E3E1DC', 'เสร็จแล้ว']];
+import { LEGEND, STATUS } from '../lib/status';
+import Legend from './Legend';
 
 export default function Timeline() {
   const s = useApp();
@@ -40,9 +34,7 @@ export default function Timeline() {
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px 14px', flexWrap: 'wrap', fontSize: 12, color: C.muted }}>
         <span style={{ fontSize: 13, color: C.ink, fontWeight: 500 }}>ลากการจองไปวางที่แถวโต๊ะ · ลากแถบเพื่อย้าย · ลากขอบขวาเพื่อปรับเวลา</span>
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          {LEGEND.map(([c, l]) => (
-            <span key={l} style={{ display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}><span style={{ width: 11, height: 11, background: c, borderRadius: 3 }} />{l}</span>
-          ))}
+          <Legend items={LEGEND} />
           <NowButton />
         </div>
       </div>
@@ -81,13 +73,13 @@ export default function Timeline() {
                     {dayLive.filter(b => store.eff(b).includes(t.id)).map(b => {
                       const d = store.disp(b);
                       const dr = s.drag && s.drag.id === b.id ? s.drag : null;
-                      const [bg, color] = BAR_FILL[d.k] || ['#B8471C', '#fff'];
+                      const st = STATUS[d.k], bg = st.fill, color = st.ink;
                       const w = b.dur * PX - 2 + (dr && dr.mode === 'resize' ? dr.dm * PX : 0);
                       return (
                         <div key={b.id} onPointerDown={e => store.barDown(b, t.id, 'move', e)}
                           style={{
                             position: 'absolute', top: 4, height: 26, left: LABW + (b.start - OPEN) * PX + 1, width: Math.max(20, w), background: bg, color, borderRadius: 7,
-                            boxShadow: d.k === 'over' || d.k === 'late' ? `inset 0 0 0 2px ${C.danger}` : b.id === s.selB ? `0 0 0 2px #FFFFFF, 0 0 0 4px ${C.ink}` : 'none',
+                            boxShadow: st.ring ? `inset 0 0 0 2px ${st.ring}` : b.id === s.selB ? `0 0 0 2px #FFFFFF, 0 0 0 4px ${C.ink}` : 'none',
                             transform: dr && dr.mode === 'move' && dr.rowId === t.id ? `translate(${dr.dm * PX}px,${dr.dy}px)` : 'none', zIndex: dr ? 10 : 1,
                             cursor: 'grab', touchAction: 'none', display: 'flex', alignItems: 'center', gap: 6, padding: '0 12px 0 8px', overflow: 'hidden', userSelect: 'none',
                           }}>
