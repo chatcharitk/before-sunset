@@ -88,7 +88,10 @@ export interface AppState {
   date: string;
   floor: number;
   time: number;
-  filter: 'open' | 'all';
+  /** Booking list filter (see src/lib/pool.ts). */
+  filter: 'all' | 'attention' | 'upcoming' | 'seated' | 'closed';
+  /** Booking list search. */
+  poolQ: string;
   edit: boolean;
   draft: Table[] | null;
   /** Layout name and capacity being edited alongside `draft`. */

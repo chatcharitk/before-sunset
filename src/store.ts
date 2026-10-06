@@ -21,7 +21,7 @@ export const blankForm = (): FormState => ({ channel: 'Phone', name: '', phone: 
 function initialState(): AppState {
   return {
     authed: null, ready: false, busy: false, layouts: {}, dayLayout: {}, bookings: [],
-    screen: 'timeline', date: clock.today, floor: 1, time: defaultTime(clock.today), filter: 'open', edit: false, draft: null, draftName: '', draftCap: null, selB: null, selT: null,
+    screen: 'timeline', date: clock.today, floor: 1, time: defaultTime(clock.today), filter: 'attention', poolQ: '', edit: false, draft: null, draftName: '', draftCap: null, selB: null, selT: null,
     drag: null, dragOver: null, dragging: null, toast: null, newLayoutName: '', histRange: 'past', histStatus: 'all', histQ: '', form: blankForm(),
   };
 }
@@ -245,7 +245,7 @@ class Store {
     try {
       const { booking } = await api.createBooking({ date: f.date, name: f.name.trim(), pax: f.pax, start: f.time, dur, channel: f.channel, phone: f.phone.trim(), note: f.note.trim() });
       this.upsert(booking);
-      this.setState({ screen: 'timeline', date: f.date, selB: booking.id, filter: 'open', form: blankForm(), time: defaultTime(f.date) });
+      this.setState({ screen: 'timeline', date: f.date, selB: booking.id, filter: 'attention', form: blankForm(), time: defaultTime(f.date) });
       this.say(`${booking.no} · เพิ่ม ${booking.name} ใน ${fmtD(f.date)} แล้ว`);
       this.refreshWindow();
     } catch (e) { this.fail(e); } finally { this.setState({ busy: false }); }
@@ -264,7 +264,7 @@ class Store {
       this.upsert(booking);
       if (booking.date !== b.date) {
         this.say(`ย้าย ${booking.name} ไป ${fmtD(booking.date)} ${hm(booking.start)} แล้ว — กรุณาจัดโต๊ะใหม่`);
-        this.openDate(booking.date); this.setState({ selB: booking.id, filter: 'open' });
+        this.openDate(booking.date); this.setState({ selB: booking.id, filter: 'attention' });
       } else this.say(`บันทึกการแก้ไข ${booking.no} แล้ว`);
       return true;
     } catch (e) { this.fail(e); return false; } finally { this.pending--; this.setState({ busy: false }); }
