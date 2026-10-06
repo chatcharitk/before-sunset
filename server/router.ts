@@ -192,7 +192,8 @@ const routes: [string, RegExp, Handler][] = [
 export async function handle(req: Request): Promise<Response> {
   const url = new URL(req.url);
   // Vercel rewrites /api/<path> → /api?__path=<path>; locally the path arrives as-is.
-  const path = (url.searchParams.get('__path') ?? url.pathname.replace(/^\/api\/?/, '')).replace(/^\/+|\/+$/g, '');
+  // Whitespace is stripped: the Vercel rewrite can leave a trailing space on the substituted path.
+  const path = (url.searchParams.get('__path') ?? url.pathname.replace(/^\/api\/?/, '')).replace(/\s+/g, '').replace(/^\/+|\/+$/g, '');
   try {
     for (const [method, re, h] of routes) {
       const m = path.match(re);
