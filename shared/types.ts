@@ -1,6 +1,6 @@
 export type Channel = 'Phone' | 'LINE' | 'WhatsApp' | 'Email' | 'Online' | 'Walk-in';
 export type Status = 'confirmed' | 'seated' | 'done' | 'cancelled' | 'noshow';
-export type Screen = 'timeline' | 'floor' | 'form' | 'history' | 'guest';
+export type Screen = 'timeline' | 'floor' | 'form' | 'history';
 
 export interface Deposit { amt: number; method: string }
 

@@ -6,7 +6,6 @@ import DateBar from './components/DateBar';
 import Workspace from './components/Workspace';
 import BookingForm from './components/BookingForm';
 import History from './components/History';
-import GuestBooking from './components/GuestBooking';
 import Login from './components/Login';
 import Toast from './components/Toast';
 
@@ -27,7 +26,6 @@ export default function App() {
       {isWork && <Workspace />}
       {s.screen === 'form' && <BookingForm />}
       {s.screen === 'history' && <History />}
-      {s.screen === 'guest' && <GuestBooking />}
       <Toast />
     </div>
   );
