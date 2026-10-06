@@ -86,7 +86,7 @@ function BookingDetail({ b }: { b: Booking }) {
   const A = (label: string, fn: () => void, kind: ActionKind) => ({ label, fn, kind });
   let actions: ReturnType<typeof A>[] = [];
   if (b.status === 'confirmed') {
-    actions = [A('จัดให้นั่ง', () => store.setStatus(b, 'seated'), 'primary'), A('ไม่มาตามนัด', () => store.setStatus(b, 'noshow'), 'outline')];
+    actions = [A('Check in', () => store.setStatus(b, 'seated'), 'primary'), A('ไม่มาตามนัด', () => store.setStatus(b, 'noshow'), 'outline')];
     if (b.tables.length) actions.push(A('นำออกจากโต๊ะ', () => store.saveB(b.id, { tables: [] }), 'outline'));
     actions.push(A('ยกเลิกการจอง', () => store.setStatus(b, 'cancelled'), 'danger'));
   } else if (b.status === 'seated') {
