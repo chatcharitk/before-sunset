@@ -144,7 +144,8 @@ function BookingEditForm({ b, onDone }: { b: Booking; onDone: () => void }) {
   const set = <K extends keyof typeof f>(key: K, v: (typeof f)[K]) => setF(x => ({ ...x, [key]: v }));
   const moved = f.date !== b.date;
   // Live check on the same day; a move to another day is checked by the server.
-  const warn = !moved && live(b) ? store.check({ ...b, ...f, tables: store.eff(b) }) : null;
+  // Hard problems block saving; a clash only within the table-reset buffer is confirmed on save.
+  const warn = !moved && live(b) ? store.check({ ...b, ...f, tables: store.eff(b) }, 0) : null;
   const times = TIMES.includes(f.start) ? TIMES : [...TIMES, f.start].sort((x, y) => x - y);
   const durs = DURS.includes(f.dur) ? DURS : [...DURS, f.dur].sort((x, y) => x - y);
 

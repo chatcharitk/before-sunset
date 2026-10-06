@@ -35,7 +35,9 @@ export const bookingPatch = z.object({
   phone: text(60).optional(),
   note: text(500).optional(),
   channel: channel.optional(),
-}).refine(p => Object.keys(p).length > 0, 'empty patch');
+  /** Staff confirmed seating back-to-back without the table-reset buffer. */
+  allowTight: z.boolean().optional(),
+}).refine(p => Object.keys(p).some(k => k !== 'allowTight'), 'empty patch');
 
 /** Public online booking from the guest page. */
 export const guestBookingBody = z.object({

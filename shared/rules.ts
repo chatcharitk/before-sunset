@@ -57,8 +57,9 @@ export function peakIn(day: Slot[], s: number, e: number, excl?: string) {
   return m;
 }
 
-export function findClash<T extends Slot>(day: T[], tid: string, s: number, e: number, excl?: string): T | undefined {
-  return day.find(b => b.id !== excl && live(b) && b.tables.includes(tid) && b.start < e + BUFFER && s < b.start + b.dur + BUFFER);
+/** A live booking on table `tid` that overlaps [s, e) once `buffer` reset minutes are added between them. */
+export function findClash<T extends Slot>(day: T[], tid: string, s: number, e: number, excl?: string, buffer = BUFFER): T | undefined {
+  return day.find(b => b.id !== excl && live(b) && b.tables.includes(tid) && b.start < e + buffer && s < b.start + b.dur + buffer);
 }
 
 type TableRef = Pick<Table, 'id' | 'floor' | 'label'>;
@@ -82,14 +83,14 @@ export const capColor = (v: number, cap: number) => (v >= cap * 0.9 ? '#A3322A' 
  * Returns a Thai error message if `b` would double-book a table, push the house over the layout's total,
  * or push its floor over the floor limit; otherwise null. `tables` is the day's layout.
  */
-export function checkBooking(b: Slot & { name?: string }, day: (Slot & { name: string })[], ctx: { cap: Capacity; tables?: TableRef[] }): string | null {
+export function checkBooking(b: Slot & { name?: string }, day: (Slot & { name: string })[], ctx: { cap: Capacity; tables?: TableRef[]; buffer?: number }): string | null {
   if (!live(b)) return null;
-  const { cap, tables } = ctx;
+  const { cap, tables, buffer = BUFFER } = ctx;
   const ids = tables ? new Set(tables.map(t => t.id)) : null;
   for (const t of b.tables) {
     if (ids && !ids.has(t)) continue;
-    const c = findClash(day, t, b.start, b.start + b.dur, b.id);
-    if (c) return `ชนกับ ${c.name} ที่โต๊ะ ${tables ? tableName(t, tables) : t} (${hm(c.start)}–${hm(c.start + c.dur)} + เตรียมโต๊ะ ${BUFFER} นาที)`;
+    const c = findClash(day, t, b.start, b.start + b.dur, b.id, buffer);
+    if (c) return `ชนกับ ${c.name} ที่โต๊ะ ${tables ? tableName(t, tables) : t} (${hm(c.start)}–${hm(c.start + c.dur)}${buffer ? ` + เตรียมโต๊ะ ${buffer} นาที` : ''})`;
   }
   const pk = peakIn(day, b.start, b.start + b.dur, b.id) + b.pax;
   if (pk > cap.total) return `ลูกค้าในร้านจะเป็น ${pk} คน — เกินเพดาน ${cap.total} คน`;

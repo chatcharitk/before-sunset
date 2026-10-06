@@ -3,7 +3,7 @@ import type { DragEvent as RDragEvent, PointerEvent as RPointerEvent } from 'rea
 import type { AppState, Booking, Capacity, Disp, DispKind, FormState, Status, Table } from './types';
 import { STATUS } from './lib/status';
 import { api, type BookingPatch } from './api';
-import { CLOSE, DEFAULT_CAPACITY, OPEN, clampDur, checkBooking, guestCurve, live, peakIn, tableName, tableNames } from '../shared/rules';
+import { BUFFER, CLOSE, DEFAULT_CAPACITY, OPEN, clampDur, checkBooking, guestCurve, live, peakIn, tableName, tableNames } from '../shared/rules';
 import { CH, LABW, PX } from './lib/constants';
 import { addD, clock, fmtB, fmtD, fmtDur, hm, tickClock } from './lib/time';
 
@@ -154,7 +154,18 @@ class Store {
   /** Display name of a table on a date, e.g. "1-T8". */
   tname(date: string, id: string) { return tableName(id, this.tablesFor(date)); }
   tnames(date: string, ids: string[], sep = '+') { return tableNames(ids, this.tablesFor(date), sep); }
-  check(b: Booking) { return checkBooking(b, this.day(b.date), { cap: this.capFor(b.date), tables: this.tablesFor(b.date) }); }
+  check(b: Booking, buffer = BUFFER) { return checkBooking(b, this.day(b.date), { cap: this.capFor(b.date), tables: this.tablesFor(b.date), buffer }); }
+  /**
+   * Hard rules (overlap, capacity) block; a clash only within the table-reset buffer asks staff to confirm.
+   * Returns extra patch fields to send, or null if blocked / not confirmed.
+   */
+  confirmCheck(nb: Booking): { allowTight?: true } | null {
+    const hard = this.check(nb, 0);
+    if (hard) { this.say(hard); return null; }
+    const soft = this.check(nb);
+    if (!soft) return {};
+    return window.confirm(`${soft}\n\nโต๊ะจะไม่มีเวลาเตรียม ${BUFFER} นาที — ยืนยันจัดโต๊ะต่อเนื่อง?`) ? { allowTight: true } : null;
+  }
   day(date: string) { return this.state.bookings.filter(b => b.date === date); }
   /** Assigned tables that still exist in the day's layout. */
   eff(b: Booking) { const ids = new Set(this.tablesFor(b.date).map(t => t.id)); return b.tables.filter(i => ids.has(i)); }
@@ -200,7 +211,8 @@ class Store {
   /** Applies `patch` locally right away, then saves; on rejection reloads the day and shows the server's reason. */
   saveB(id: string, patch: BookingPatch) {
     const before = this.state.bookings.find(b => b.id === id); if (!before) return;
-    this.upsert({ ...before, ...patch, ...(patch.status === 'noshow' || patch.status === 'cancelled' ? { tables: [] } : {}) });
+    const { allowTight: _t, ...local } = patch; void _t;
+    this.upsert({ ...before, ...local, ...(patch.status === 'noshow' || patch.status === 'cancelled' ? { tables: [] } : {}) });
     this.pending++;
     api.patchBooking(id, patch)
       .then(r => this.upsert(r.booking))
@@ -213,8 +225,8 @@ class Store {
     if (!live(b)) { this.say('กรุณากู้คืนการจองก่อน'); return; }
     const e = this.eff(b); if (e.includes(tid)) return;
     const full = e.length && this.seats(b) >= b.pax; const tables = full ? [tid] : [...e, tid];
-    const err = this.check({ ...b, tables }); if (err) { this.say(err); return; }
-    this.saveB(b.id, { tables }); const st = this.seats(b, tables), names = this.tnames(b.date, tables, ' + ');
+    const ok = this.confirmCheck({ ...b, tables }); if (!ok) return;
+    this.saveB(b.id, { tables, ...ok }); const st = this.seats(b, tables), names = this.tnames(b.date, tables, ' + ');
     this.say(st >= b.pax ? `${b.name} → ${names} · ${hm(b.start)}–${hm(b.start + b.dur)}` : `${b.name} → ${names} · ขาดอีก ${b.pax - st} ที่ — ลากไปวางอีกโต๊ะเพื่อรวมโต๊ะ`);
     this.setState({ selB: b.id });
   }
@@ -223,9 +235,8 @@ class Store {
   change(id: string, patch: BookingPatch) {
     const b = this.state.bookings.find(x => x.id === id); if (!b) return false;
     const nb = { ...b, ...patch, tables: patch.tables ? patch.tables : this.eff(b) };
-    const err = this.check(nb);
-    if (err) { this.say(err); return false; }
-    this.saveB(id, patch); return true;
+    const ok = this.confirmCheck(nb); if (!ok) return false;
+    this.saveB(id, { ...patch, ...ok }); return true;
   }
 
   setStatus(b: Booking, st: Status) {
@@ -239,7 +250,7 @@ class Store {
     }
     this.saveB(b.id, p);
     this.say({
-      seated: `${b.name} นั่งแล้ว`,
+      seated: `${b.name} Check in แล้ว`,
       done: `${b.name} ชำระเงินแล้ว — โต๊ะว่างตั้งแต่ ${hm(p.dur ? b.start + p.dur : b.start + b.dur)}`,
       noshow: `${b.name} ไม่มาตามนัด — คืน ${b.pax} ที่นั่ง`,
       cancelled: `ยกเลิก ${b.no} แล้ว`,
@@ -262,8 +273,8 @@ class Store {
   async editBooking(id: string, patch: BookingPatch) {
     const b = this.state.bookings.find(x => x.id === id); if (!b) return false;
     if (!patch.date || patch.date === b.date) {
-      const err = this.check({ ...b, ...patch, tables: this.eff(b) });
-      if (err) { this.say(err); return false; }
+      const ok = this.confirmCheck({ ...b, ...patch, tables: this.eff(b) }); if (!ok) return false;
+      Object.assign(patch, ok);
     }
     this.setState({ busy: true }); this.pending++;
     try {

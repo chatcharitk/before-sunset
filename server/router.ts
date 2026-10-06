@@ -1,6 +1,6 @@
 // All API routes. Deployed as one Vercel Function (api/index.ts) and mounted by Vite in dev.
 import type { Booking } from '../shared/types.js';
-import { GUEST_DAYS, GUEST_LEAD_MIN, SLOTS, addDays, checkBooking, durDefault, live, peakIn, venueNow } from '../shared/rules.js';
+import { BUFFER, GUEST_DAYS, GUEST_LEAD_MIN, SLOTS, addDays, checkBooking, durDefault, live, peakIn, venueNow } from '../shared/rules.js';
 import { bookingPatch, dayLayoutBody, guestBookingBody, layoutUpdateBody, loginBody, newLayoutBody, staffBookingBody } from '../shared/schemas.js';
 import { checkPassword, clearCookie, isStaff, requireStaff, sessionCookie } from './auth.js';
 import { BOOKING_COLS, dayBookings, dayLayout, db, lockDate, nextBookingNo, rateLimit, tx } from './db.js';
@@ -95,9 +95,10 @@ const routes: [string, RegExp, Handler][] = [
       // Seating / settling a party reflects what happened on the floor, so it is never blocked.
       const floorEvent = p.status === 'seated' || p.status === 'done';
       const affects = moved || !live(cur) || ['start', 'dur', 'tables', 'pax'].some(k => k in p);
+      delete (nb as { allowTight?: boolean }).allowTight;
       if (live(nb) && affects && !floorEvent) {
         const [day, layout] = await Promise.all([dayBookings(q, to), dayLayout(q, to)]);
-        const err = checkBooking(nb, day, { cap: layout.capacity, tables: layout.tables });
+        const err = checkBooking(nb, day, { cap: layout.capacity, tables: layout.tables, buffer: p.allowTight ? 0 : BUFFER });
         if (err) throw new HttpError(409, err);
       }
       const [row] = await q.query<Booking>(

@@ -24,6 +24,8 @@ async function req<T>(method: string, path: string, data?: unknown): Promise<T> 
 export interface BookingPatch {
   start?: number; dur?: number; tables?: string[]; status?: Status;
   date?: string; name?: string; pax?: number; phone?: string; note?: string; channel?: Channel;
+  /** Skip the table-reset buffer (staff confirmed back-to-back seating). */
+  allowTight?: boolean;
 }
 
 export interface HistoryStats { total: number; guests: number; done: number; noshow: number; avg_dur: number | null; top_channel: string | null }
