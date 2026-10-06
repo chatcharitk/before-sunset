@@ -11,7 +11,8 @@ export const MAX_DUR = 720;
 export const clampDur = (start: number, dur: number) => Math.max(30, Math.min(dur, CLOSE - start));
 export const STEP = 15; // capacity is checked every 15 minutes
 export const BUFFER = 15; // turnover minutes between bookings on the same table
-export const GUEST_DAYS = 30; // how far ahead guests can book online
+export const GUEST_DAYS = 90; // how far ahead guests can book online
+export const STAFF_DAYS = 365; // how far ahead staff can enter bookings
 export const GUEST_MAX_PAX = 12;
 export const GUEST_LEAD_MIN = 30; // online bookings for today need this much notice
 export const TZ_OFFSET_MIN = 7 * 60; // Asia/Bangkok, no DST

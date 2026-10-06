@@ -1,7 +1,9 @@
 import type { Channel, FormState } from '../types';
 import { store, useApp } from '../store';
 import { C, CH, MONO } from '../lib/constants';
-import { clock, DOW, SLOTS, addD, d2o, durDefault, fmtD, fmtDur, hm } from '../lib/time';
+import { clock, SLOTS, addD, durDefault, fmtD, fmtDLong, fmtDur, hm } from '../lib/time';
+import { STAFF_DAYS } from '../../shared/rules';
+import MonthCalendar from './MonthCalendar';
 
 const label = { display: 'grid', gap: 6, fontSize: 13, fontWeight: 500, color: C.muted } as const;
 const field = { border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 8, padding: '11px 12px', fontSize: 14, color: C.ink, fontWeight: 400 } as const;
@@ -17,7 +19,6 @@ export default function BookingForm() {
   const fDur = f.dur || durDefault(f.pax);
   const CAP = store.capFor(f.date).total;
   const fAfter = store.peak(f.date, f.time, f.time + fDur) + f.pax, fOk = fAfter <= CAP, fReady = fOk && f.name.trim().length > 0;
-  const days = Array.from({ length: 14 }, (_, i) => addD(clock.today, i));
   const ch = CH[f.channel];
 
   const submit = () => {
@@ -52,19 +53,14 @@ export default function BookingForm() {
             <label style={label}>เบอร์โทร / LINE ID<input value={f.phone} onChange={e => setF('phone', e.target.value)} placeholder="08x xxx xxxx" style={{ ...field, fontFamily: MONO }} /></label>
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
-            <span style={caption}>วันที่</span>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-              {days.map(d => {
-                const od = d2o(d);
-                return (
-                  <button key={d} onClick={() => setF('date', d)}
-                    style={{ flex: 'none', width: 54, height: 50, borderRadius: 10, ...pick(f.date === d), cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, padding: 0 }}>
-                    <span style={{ fontSize: 11, opacity: 0.75 }}>{d === clock.today ? 'วันนี้' : DOW[od.getUTCDay()]}</span>
-                    <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1 }}>{od.getUTCDate()}</span>
-                  </button>
-                );
-              })}
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+              <span style={caption}>วันที่</span>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{fmtDLong(f.date)}</span>
             </div>
+            <MonthCalendar value={f.date} onChange={d => setF('date', d)} min={clock.today} max={addD(clock.today, STAFF_DAYS)}
+              load={d => ({ guests: store.dayPeak(d).pk, cap: store.capFor(d).total })}
+              onMonth={(from, to) => store.showFormMonth(from, to)} />
+            <span style={{ fontSize: 11, color: C.faint }}>แถบใต้วันที่ = ลูกค้าในร้านช่วงที่แน่นที่สุดของวันนั้น เทียบกับเพดาน</span>
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
             <span style={caption}>จำนวนลูกค้า</span>

@@ -102,10 +102,17 @@ class Store {
     else this.setState({ dayLayout });
   }
 
+  /** Month shown in the booking form's calendar (its bookings drive the load bars and capacity check). */
+  private formRange: [string, string] | null = null;
+  showFormMonth(from: string, to: string) {
+    this.formRange = [from < clock.today ? clock.today : from, to];
+    this.refreshWindow();
+  }
+
   /** Date range the current screen needs. */
   private window(): [string, string] {
     const s = this.state;
-    if (s.screen === 'form') return [clock.today, addD(clock.today, 13)];
+    if (s.screen === 'form') return this.formRange && this.formRange[0] <= this.formRange[1] ? this.formRange : [clock.today, addD(clock.today, 13)];
     return [addD(s.date, -3), addD(s.date, 3)];
   }
 

@@ -4,7 +4,8 @@ import type { GuestState } from '../types';
 import { api, type Slot } from '../api';
 import { C, MONO, chip } from '../lib/constants';
 import { GUEST_DAYS, GUEST_LEAD_MIN, GUEST_MAX_PAX, SLOTS } from '../../shared/rules';
-import { DOW, addD, clock, d2o, fmtD, hm } from '../lib/time';
+import { addD, clock, fmtD, fmtDLong, hm } from '../lib/time';
+import MonthCalendar from '../components/MonthCalendar';
 
 const ZONES = ['ไม่ระบุ', 'ชั้น 1 · กลางแจ้งริมน้ำ', 'ชั้น 1 · ในร่ม', 'ชั้น 2 · ระเบียง', 'ชั้น 2 · ในร่ม'];
 const OCCASIONS = ['ไม่มี', 'วันเกิด', 'ครบรอบ', 'ธุรกิจ', 'ดินเนอร์คู่รัก'];
@@ -67,7 +68,6 @@ export default function GuestFlow() {
     return () => { cancelled = true; };
   }, [g.date, g.pax]);
 
-  const days = Array.from({ length: GUEST_DAYS }, (_, i) => addD(clock.today, i)).filter(d => d !== clock.today || todayOpen());
   const avail = slots ? slots.filter(s => s.ok).length : 0;
   const when = `${fmtD(g.date)} · ${g.time != null ? hm(g.time) : '—'}`;
   const fullName = (g.first + ' ' + g.last).trim();
@@ -133,19 +133,13 @@ export default function GuestFlow() {
             </div>
             {g.pax >= GUEST_MAX_PAX && <span style={{ fontSize: 12, color: C.muted, marginTop: -12 }}>กลุ่มมากกว่า {GUEST_MAX_PAX} ท่าน กรุณาติดต่อร้านทาง LINE หรือโทรศัพท์</span>}
             <Section>
-              <span style={h}>วันที่</span>
-              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', overflowY: 'hidden', paddingBottom: 18 }}>
-                {days.map(d => {
-                  const a = g.date === d, od = d2o(d);
-                  return (
-                    <button key={d} onClick={() => setGState(x => ({ ...x, date: d, time: null }))}
-                      style={{ flex: 'none', width: 52, height: 58, border: `1px solid ${a ? C.ink : C.line2}`, borderRadius: 12, background: a ? C.ink : '#FFFFFF', color: a ? '#FFFFFF' : C.ink, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, padding: 0 }}>
-                      <span style={{ fontSize: 11, opacity: 0.75 }}>{d === clock.today ? 'วันนี้' : DOW[od.getUTCDay()]}</span>
-                      <span style={{ fontSize: 16, fontWeight: 600, lineHeight: 1 }}>{od.getUTCDate()}</span>
-                    </button>
-                  );
-                })}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                <span style={h}>วันที่</span>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>{fmtDLong(g.date)}</span>
               </div>
+              <MonthCalendar large value={g.date} min={firstDay()} max={addD(clock.today, GUEST_DAYS - 1)}
+                onChange={d => setGState(x => ({ ...x, date: d, time: null }))} />
+              <span style={{ fontSize: 12, color: C.muted }}>รับจองล่วงหน้าได้ถึง {fmtDLong(addD(clock.today, GUEST_DAYS - 1))} · หากต้องการจองล่วงหน้ามากกว่านี้ กรุณาติดต่อร้าน</span>
             </Section>
             <Section>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
