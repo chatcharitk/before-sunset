@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { api } from '../api';
 import { store } from '../store';
 import { C } from '../lib/constants';
 
@@ -6,6 +7,8 @@ export default function Login() {
   const [pw, setPw] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [online, setOnline] = useState(false);
+  useEffect(() => { api.publicConfig().then(c => setOnline(c.online)).catch(() => {}); }, []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -31,7 +34,7 @@ export default function Login() {
           style={{ border: 0, borderRadius: 10, padding: 13, fontSize: 14, fontWeight: 600, cursor: pw && !busy ? 'pointer' : 'not-allowed', background: pw && !busy ? C.accent : C.disabled, color: '#FFFFFF' }}>
           {busy ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบ'}
         </button>
-        <a href="/book" style={{ fontSize: 12, textAlign: 'center' }}>ลูกค้า: จองโต๊ะออนไลน์ →</a>
+        {online && <a href="/book" style={{ fontSize: 12, textAlign: 'center' }}>ลูกค้า: จองโต๊ะออนไลน์ →</a>}
       </form>
     </div>
   );

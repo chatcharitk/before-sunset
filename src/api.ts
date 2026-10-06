@@ -50,6 +50,7 @@ export const api = {
   deleteLayout: (id: string) => req<{ ok: true }>('DELETE', `layouts/${id}`),
   setDayLayout: (date: string, layoutId: string) => req<{ ok: true }>('PUT', `day-layouts/${date}`, { layoutId }),
 
+  publicConfig: () => req<{ online: boolean }>('GET', 'public/config'),
   availability: (date: string, pax: number) => req<{ date: string; slots: Slot[] }>('GET', `public/availability?date=${date}&pax=${pax}`),
   guestBook: (g: unknown) => req<{ no: string; date: string; time: number; pax: number }>('POST', 'public/bookings', g),
 };

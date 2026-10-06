@@ -7,6 +7,10 @@ import { BOOKING_COLS, dayBookings, dayLayout, db, lockDate, nextBookingNo, rate
 import { HttpError, body, clientIp, json } from './http.js';
 
 type Handler = (req: Request, params: string[], url: URL) => Promise<Response>;
+
+/** Online (guest) booking is off unless ONLINE_BOOKING=on is set in the environment. */
+const onlineBooking = () => process.env.ONLINE_BOOKING === 'on';
+const requireOnline = () => { if (!onlineBooking()) throw new HttpError(403, 'ยังไม่เปิดรับจองออนไลน์ กรุณาติดต่อร้าน'); };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const routes: [string, RegExp, Handler][] = [
@@ -21,7 +25,9 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^logout$/, async req => json({ staff: false }, 200, { 'set-cookie': clearCookie(req) })],
 
   // ---------- public (guest booking page) ----------
+  ['GET', /^public\/config$/, async () => json({ online: onlineBooking() })],
   ['GET', /^public\/availability$/, async (_req, _p, url) => {
+    requireOnline();
     const date = url.searchParams.get('date') || '', pax = Number(url.searchParams.get('pax'));
     if (!DATE.test(date) || !Number.isInteger(pax) || pax < 1) throw new HttpError(400, 'invalid date or pax');
     const { today, now } = venueNow();
@@ -32,6 +38,7 @@ const routes: [string, RegExp, Handler][] = [
     return json({ date, slots });
   }],
   ['POST', /^public\/bookings$/, async req => {
+    requireOnline();
     const g = await body(req, guestBookingBody);
     await rateLimit('guest:' + clientIp(req), 8, 60 * 60);
     const { today, now } = venueNow();

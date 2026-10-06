@@ -14,6 +14,7 @@ Stack: Vite + React (static) · one Vercel Function for the API (`api/index.ts` 
 3. **Settings → Environment Variables**, add for Production (and Preview if you use it):
    - `STAFF_PASSWORD` — the staff login. Use a long passphrase.
    - `SESSION_SECRET` — 32+ random characters: `openssl rand -base64 48`
+   - `ONLINE_BOOKING` — leave unset to keep the public `/book` page closed; set to `on` to accept online bookings.
 4. Create the tables once, from your machine:
    ```bash
    npx vercel link
