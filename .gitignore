@@ -13,3 +13,6 @@ dist
 .agents/
 .claude/skills/
 skills-lock.json
+
+# Business documents (not app code)
+quotation/
