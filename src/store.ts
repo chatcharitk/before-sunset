@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import type { DragEvent as RDragEvent, PointerEvent as RPointerEvent } from 'react';
-import type { AppState, Booking, Capacity, Disp, DispKind, FormState, Status, Table } from './types';
+import type { AppState, Mode, Booking, Capacity, Disp, DispKind, FormState, Settings, Status, Table } from './types';
 import { STATUS } from './lib/status';
 import { api, type BookingPatch } from './api';
-import { BUFFER, CLOSE, DEFAULT_CAPACITY, OPEN, clampDur, checkBooking, guestCurve, live, peakIn, tableName, tableNames } from '../shared/rules';
+import { BUFFER, CLOSE, DEFAULT_CAPACITY, OPEN, STAY, clampDur, checkBooking, guestCurve, live, minSpendFor, peakIn, tableName, tableNames, tableZone } from '../shared/rules';
 import { CH, LABW, PX } from './lib/constants';
 import { addD, clock, fmtB, fmtD, fmtDur, hm, tickClock } from './lib/time';
 
@@ -16,12 +16,20 @@ export const TIME_MIN = OPEN, TIME_MAX = CLOSE - 15;
 const nowSlot = () => Math.min(TIME_MAX, Math.max(TIME_MIN, Math.floor(clock.now / 15) * 15));
 const defaultTime = (d: string) => (d === clock.today ? nowSlot() : 1140);
 
-export const blankForm = (): FormState => ({ channel: 'Phone', name: '', phone: '', pax: 2, date: clock.today, time: 1170, dur: null, note: '' });
+const MODE_KEY = 'ess.mode';
+/** This device's last mode; with none saved, Live during service hours. */
+function initialMode(): Mode {
+  try { const m = localStorage.getItem(MODE_KEY); if (m === 'plan' || m === 'live') return m; } catch { /* storage blocked */ }
+  return clock.now >= OPEN && clock.now < CLOSE ? 'live' : 'plan';
+}
+
+export const blankForm = (): FormState => ({ channel: 'Phone', name: '', phone: '', pax: 2, date: clock.today, time: 1170, dur: null, note: '', email: '', status: 'confirmed' });
 
 function initialState(): AppState {
+  const mode = initialMode();
   return {
-    authed: null, ready: false, busy: false, layouts: {}, dayLayout: {}, bookings: [],
-    screen: 'timeline', date: clock.today, floor: 1, time: defaultTime(clock.today), filter: 'attention', poolQ: '', edit: false, draft: null, draftName: '', draftCap: null, selB: null, selT: null,
+    authed: null, ready: false, busy: false, layouts: {}, settings: null, dayLayout: {}, bookings: [],
+    mode, screen: mode === 'live' ? 'floor' : 'timeline', date: clock.today, floor: 1, time: defaultTime(clock.today), filter: 'attention', poolQ: '', edit: false, draft: null, draftName: '', draftCap: null, selB: null, selT: null,
     drag: null, dragOver: null, dragging: null, toast: null, newLayoutName: '', histRange: 'past', histStatus: 'all', histQ: '', form: blankForm(),
   };
 }
@@ -80,7 +88,7 @@ class Store {
   private async signedIn() {
     this.setState({ authed: true });
     try {
-      await Promise.all([this.loadLayouts(), this.ensureWindow(true)]);
+      await Promise.all([this.loadLayouts(), this.ensureWindow(true), this.loadSettings(), this.loadPending()]);
       this.setState({ ready: true });
     } catch (e) { this.fail(e); }
     clearInterval(this.pollTimer);
@@ -95,6 +103,40 @@ class Store {
     this.listeners.forEach(l => l());
   }
   private onFocus = () => { void this.poll(); };
+
+  /** Every upcoming booking still awaiting its Minimum Spending payment (for the Planning payments list). */
+  async loadPending() {
+    const { bookings } = await api.pendingBookings();
+    const ids = new Set(bookings.map(b => b.id));
+    this.setState(s => ({ bookings: [...s.bookings.filter(b => !ids.has(b.id)), ...bookings] }));
+  }
+  /** Upcoming bookings awaiting payment, soonest first. */
+  pendingList() {
+    return this.state.bookings.filter(b => b.status === 'pending' && b.date >= clock.today).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
+  }
+
+  setMode(mode: Mode) {
+    if (this.state.edit) { this.say('กรุณาปิดการแก้ไขผังโต๊ะก่อน'); return; }
+    try { localStorage.setItem(MODE_KEY, mode); } catch { /* storage blocked */ }
+    tickClock();
+    if (mode === 'live') this.setState({ mode, screen: 'floor', date: clock.today, time: nowSlot(), selB: null, selT: null });
+    else this.setState({ mode, screen: 'timeline', selB: null, selT: null });
+    this.refreshWindow();
+  }
+
+  private async loadSettings() {
+    const { settings } = await api.settings();
+    this.setState({ settings });
+  }
+  async saveSettings(s: Settings) {
+    this.setState({ busy: true });
+    try {
+      const { settings } = await api.saveSettings(s);
+      this.setState({ settings });
+      this.say('บันทึกการตั้งค่าแล้ว');
+      return true;
+    } catch (e) { this.fail(e); return false; } finally { this.setState({ busy: false }); }
+  }
 
   private async loadLayouts() {
     const { layouts, dayLayout } = await api.layouts();
@@ -130,11 +172,15 @@ class Store {
 
   /** Clock tick + background refresh so several devices stay in sync. */
   private async poll() {
-    if (tickClock()) this.setState({});
+    if (tickClock()) {
+      // Live follows the clock (and rolls over to the next day after midnight).
+      if (this.state.mode === 'live') this.setState({ date: clock.today, time: nowSlot() });
+      else this.setState({});
+    }
     const s = this.state;
     if (document.hidden || this.pending || s.drag || s.dragging || s.edit) return;
     try {
-      await Promise.all([this.ensureWindow(true), this.loadLayouts()]);
+      await Promise.all([this.ensureWindow(true), this.loadLayouts(), this.loadPending()]);
     } catch (e) { this.fail(e); }
   }
 
@@ -185,6 +231,10 @@ class Store {
     if (b.status === 'noshow') return d('noshow', 'ไม่มาตามนัด');
     if (b.status === 'done') return d('done', 'เสร็จแล้ว');
     const isToday = b.date === today;
+    if (b.status === 'pending') {
+      const e = this.eff(b), where = e.length ? ` · ${this.tnames(b.date, e)}` : ' · ยังไม่มีโต๊ะ';
+      return isToday && now > b.start + 15 ? d('late', `มาสาย · รอชำระ${where}`) : d('pending', `สำรองโต๊ะ · รอชำระ${where}`);
+    }
     if (b.status === 'seated') return isToday && now > b.start + b.dur ? d('over', `เกินเวลา ${now - b.start - b.dur} นาที`) : d('seated', 'Check in แล้ว');
     const e = this.eff(b);
     if (!e.length) return isToday && now > b.start + 15 ? d('late', 'มาสาย · ยังไม่มีโต๊ะ') : d('needs', 'รอจัดโต๊ะ');
@@ -200,7 +250,7 @@ class Store {
     return {
       ...b, timeText: `${hm(b.start)}–${hm(b.start + b.dur)}`, chBg: ch.bg, chColor: ch.c, chLabel: ch.l, statusText: d.label, stColor: d.c, stBg: d.bg, durText: fmtDur(b.dur), dateText: fmtD(b.date),
       tablesText: ef.length ? `${this.tnames(b.date, ef, ' + ')} (${this.seats(b)} ที่)` : '—', tablesShort: this.tnames(b.date, b.tables) || '—', whenText: `${fmtD(b.date)} · ${hm(b.start)}–${hm(b.start + b.dur)}`,
-      hasDep: !!b.deposit, depShort: b.deposit ? `มัดจำ ${fmtB(b.deposit.amt)}` : '', depText: b.deposit ? `${fmtB(b.deposit.amt)} · ${b.deposit.method}` : 'ไม่มี', depColor: b.deposit ? '#2E5B57' : '#8A877F',
+      hasDep: !!b.deposit, depShort: b.deposit ? `ชำระแล้ว ${fmtB(b.deposit.amt)}` : '', depText: b.deposit ? `ชำระแล้ว ${fmtB(b.deposit.amt)} · ${b.deposit.method}` : 'ยังไม่ชำระ', depColor: b.deposit ? '#2E5B57' : '#8A877F',
     };
   }
 
@@ -254,14 +304,43 @@ class Store {
       done: `${b.name} ชำระเงินแล้ว — โต๊ะว่างตั้งแต่ ${hm(p.dur ? b.start + p.dur : b.start + b.dur)}`,
       noshow: `${b.name} ไม่มาตามนัด — คืน ${b.pax} ที่นั่ง`,
       cancelled: `ยกเลิก ${b.no} แล้ว`,
-      confirmed: `กู้คืน ${b.no} แล้ว`,
+      confirmed: b.status === 'pending' ? `ยืนยัน ${b.no} แล้ว` : `กู้คืน ${b.no} แล้ว`,
+      pending: `${b.no} กลับเป็นสำรองโต๊ะ · รอชำระ`,
     }[st]);
+  }
+
+  /** Minimum Spending for a booking from its tables' zone and party size (null when it has no tables or is too large). */
+  suggestedMinSpend(b: Pick<Booking, 'date' | 'pax' | 'tables'>) {
+    const s = this.state.settings, t = this.tablesFor(b.date).find(x => x.id === b.tables[0]);
+    return s && t ? minSpendFor(s, tableZone(t), b.pax, b.date) : null;
+  }
+
+  /** Minimum Spending received: record it and confirm a reserved booking. */
+  recordPayment(b: Booking, amt: number, method = 'โอนเงิน') {
+    this.saveB(b.id, { deposit: { amt, method }, minSpend: b.minSpend ?? amt, ...(b.status === 'pending' ? { status: 'confirmed' as const } : {}) });
+    this.say(`${b.name} · รับชำระยอดใช้จ่ายขั้นต่ำ ${fmtB(amt)} แล้ว`);
+  }
+
+  /** Walk-in seated now at a table. */
+  /** Seats a walk-in now for `maxDur` minutes at most (up to the table's next booking). */
+  async walkIn(tid: string, pax: number, name: string, maxDur = STAY) {
+    const date = clock.today, start = Math.max(OPEN, Math.floor(clock.now / 15) * 15), dur = clampDur(start, Math.min(STAY, maxDur));
+    const trial = { id: '', no: '', date, name: name || 'Walk-in', pax, start, dur, channel: 'Walk-in', phone: '—', email: null, contactVia: null, note: '', tables: [tid], status: 'seated', deposit: null, minSpend: null, diets: [], spice: null } as Booking;
+    const err = this.check(trial); if (err) { this.say(err); return false; }
+    this.setState({ busy: true });
+    try {
+      const { booking } = await api.createBooking({ date, name: trial.name, pax, start, dur, channel: 'Walk-in', phone: '', note: '', status: 'seated', tables: [tid] });
+      this.upsert(booking);
+      this.setState({ selB: booking.id, selT: null });
+      this.say(`Walk-in ${pax} คน → ${this.tname(date, tid)} · Check in แล้ว`);
+      return true;
+    } catch (e) { this.fail(e); return false; } finally { this.setState({ busy: false }); }
   }
 
   async createBooking(f: FormState, dur: number) {
     this.setState({ busy: true });
     try {
-      const { booking } = await api.createBooking({ date: f.date, name: f.name.trim(), pax: f.pax, start: f.time, dur, channel: f.channel, phone: f.phone.trim(), note: f.note.trim() });
+      const { booking } = await api.createBooking({ date: f.date, name: f.name.trim(), pax: f.pax, start: f.time, dur, channel: f.channel, phone: f.phone.trim(), note: f.note.trim(), email: f.email.trim(), status: f.status });
       this.upsert(booking);
       this.setState({ screen: 'timeline', date: f.date, selB: booking.id, filter: 'attention', form: blankForm(), time: defaultTime(f.date) });
       this.say(`${booking.no} · เพิ่ม ${booking.name} ใน ${fmtD(f.date)} แล้ว`);

@@ -66,7 +66,8 @@ export default function Timeline() {
                 {ft.map(t => (
                   <div key={t.id} {...store.dropTargetHandlers(t.id)}
                     style={{ position: 'relative', height: 34, borderBottom: `1px solid ${C.grid}`, background: s.dragOver === t.id ? '#E4EFEC' : 'transparent' }}>
-                    <div style={{ position: 'sticky', left: 0, zIndex: 2, width: LABW, height: '100%', background: '#FFFFFF', borderRight: `1px solid ${C.line}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px' }}>
+                    <div onClick={() => store.setState({ selT: t.id, selB: null })} title="ดูการจองทั้งหมดของโต๊ะนี้"
+                      style={{ position: 'sticky', left: 0, zIndex: 2, width: LABW, height: '100%', background: s.selT === t.id && !s.selB ? C.seg : '#FFFFFF', borderRight: `1px solid ${C.line}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px', cursor: 'pointer' }}>
                       <span style={{ fontFamily: MONO, fontSize: 12, fontWeight: 500 }}>{t.label}</span>
                       <span style={{ fontSize: 11, color: C.faint }}>{t.seats} ที่</span>
                     </div>

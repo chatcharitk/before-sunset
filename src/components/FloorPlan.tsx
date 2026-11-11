@@ -1,39 +1,37 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Booking, Table } from '../types';
-import { CONFIG } from '../config';
 import { TIME_MAX, TIME_MIN, store, useApp } from '../store';
 import NowButton from './NowButton';
 import { C, MONO, seg } from '../lib/constants';
-import { ROOMS, RS, chairSpots, tableSize } from '../lib/floor';
-import { live } from '../../shared/rules';
+import { FULL_VIEW, PLAN_RATIO, RS, chairSpots, planRooms, planView, tableSize, viewRatio } from '../lib/floor';
+import { live, tableZone } from '../../shared/rules';
 import { clock, hm } from '../lib/time';
-import { FLOOR_LEGEND, SOON, STATUS } from '../lib/status';
-import Legend from './Legend';
+import { LATER, SOON, STATUS } from '../lib/status';
+import FloorLegend from './FloorLegend';
 
-/** Floor plan aspect (width / height) from the venue drawings. */
-const RATIO = 1488 / 2125;
-/** Reference plan width the font and chair sizes were designed at. */
+/** Reference full-plan width the font and chair sizes were designed at. */
 const BASE_W = 640;
 
-/** Largest plan size that fits inside the element, keeping the aspect ratio. */
-function useFit() {
+/** Largest box of aspect `ratio` (width / height) that fits inside the element. */
+function useFit(ratio: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = ref.current; if (!el) return;
     const measure = () => {
-      const w = Math.floor(Math.min(el.clientWidth, el.clientHeight * RATIO));
-      setSize(p => (p.w === w ? p : { w, h: Math.floor(w / RATIO) }));
+      const w = Math.floor(Math.min(el.clientWidth, el.clientHeight * ratio));
+      setSize(p => (p.w === w ? p : { w, h: Math.floor(w / ratio) }));
     };
     measure(); // before first paint, so the plan never flashes at zero size
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [ratio]);
   return { ref, ...size };
 }
 
-export default function FloorPlan() {
+/** `live`: today at the current time, no slider or layout editing; tapping an occupied table opens its booking. */
+export default function FloorPlan({ live: isLive = false }: { live?: boolean }) {
   const s = useApp();
   const tables = store.tablesFor(s.date);
   const dayLive = s.bookings.filter(b => b.date === s.date && live(b));
@@ -42,15 +40,22 @@ export default function FloorPlan() {
   // A checked-in party still holds its table past the booked end until it's settled.
   const endOf = (b: Booking) => (b.status === 'seated' && b.date === clock.today ? Math.max(b.start + b.dur, clock.now + 1) : b.start + b.dur);
   const activeAt = (t: Table) => dayLive.find(b => store.eff(b).includes(t.id) && b.start <= T && T < endOf(b));
-  const nextAt = (t: Table) => dayLive.filter(b => store.eff(b).includes(t.id) && b.start > T && b.start <= T + 90).sort((a, b) => a.start - b.start)[0] as Booking | undefined;
+  // Next booking later the same day: shown on a free table so reserved tables never look empty.
+  const nextAt = (t: Table) => dayLive.filter(b => store.eff(b).includes(t.id) && b.start > T).sort((a, b) => a.start - b.start)[0] as Booking | undefined;
   const floorFree = (f: number) => tables.filter(t => t.floor === f && !activeAt(t)).reduce((a, t) => a + t.seats, 0);
   const floorAll = (f: number) => tables.filter(t => t.floor === f).reduce((a, t) => a + t.seats, 0);
   const editId = store.layoutId(s.date);
-  const rooms = ROOMS[s.floor].filter(r => CONFIG.showRooms || r.k === 'river' || r.k === 'zone' || r.k === 'glass');
+  const rooms = planRooms(s.floor);
 
   const toggleEdit = () => (s.edit ? store.stopEdit() : store.startEdit());
-  const fit = useFit();
-  const k = fit.w ? fit.w / BASE_W : 1;
+  // Zoomed to this floor's tables; the whole drawing while editing so tables can go anywhere.
+  const floorTables = tables.filter(t => t.floor === s.floor);
+  const view = s.edit ? FULL_VIEW : planView(floorTables);
+  const fit = useFit(+viewRatio(view).toFixed(3));
+  const fullW = fit.w * 100 / view.w, fullH = fullW / PLAN_RATIO;
+  const k = fit.w ? fullW / BASE_W : 1;
+  const door = rooms.find(r => r.k === 'door');
+  const doorHidden = !!door && door.t + door.h / 2 > view.y + view.h;
   /** Font size scaled with the plan (gentler than the plan itself so labels stay readable), never below 9px. */
   const px = (n: number) => Math.max(9, +(n * Math.min(1.2, k ** 0.6)).toFixed(1));
 
@@ -65,6 +70,7 @@ export default function FloorPlan() {
             </button>
           ))}
         </div>
+        {isLive ? null : <>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: C.muted }}>
           <span style={{ whiteSpace: 'nowrap' }}>ผังโต๊ะ</span>
           <div style={{ display: 'flex', gap: 2, background: C.seg, padding: 3, borderRadius: 8, flexWrap: 'wrap' }}>
@@ -78,13 +84,15 @@ export default function FloorPlan() {
         <button onClick={toggleEdit}
           style={{ marginLeft: 'auto', border: `1px solid ${C.ink}`, borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', cursor: 'pointer', background: s.edit ? C.ink : 'transparent', color: s.edit ? '#FFFFFF' : C.ink }}>
           {s.edit ? 'ปิดการแก้ไข' : 'แก้ไขผังโต๊ะ'}
-        </button>
+        </button></>}
       </div>
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 14 }}>
         <div ref={fit.ref} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ position: 'relative', flex: 'none', width: fit.w, height: fit.h, visibility: fit.w ? 'visible' : 'hidden', background: '#F1F0EC', border: '1px solid #D6D3CC', borderRadius: 6, overflow: 'hidden', userSelect: 'none' }}>
+          {doorHidden && <span style={{ position: 'absolute', zIndex: 2, bottom: 0, left: `${(door!.l + door!.w / 2 - view.x) / view.w * 100}%`, transform: 'translateX(-50%)', background: '#FFFFFF', border: '1.5px dashed #8A877F', borderBottom: 0, borderRadius: '8px 8px 0 0', padding: '3px 14px', fontSize: px(11), fontWeight: 600, color: C.ink, whiteSpace: 'nowrap' }}>ทางเข้า ↓</span>}
           <div ref={el => { store.floorEl = el; }}
-            style={{ position: 'relative', flex: 'none', width: fit.w, height: fit.h, visibility: fit.w ? 'visible' : 'hidden', background: '#FFFFFF', border: '1px solid #D6D3CC', borderRadius: 6, overflow: 'hidden', userSelect: 'none' }}>
+            style={{ position: 'absolute', left: -view.x / 100 * fullW, top: -view.y / 100 * fullH, width: fullW, height: fullH }}>
             {rooms.map((r, i) => {
               const [bg, border, radius, color, fs, fw] = RS[r.k];
               return (
@@ -93,33 +101,35 @@ export default function FloorPlan() {
                 </div>
               );
             })}
-            {tables.filter(t => t.floor === s.floor).map(t => {
+            {floorTables.map(t => {
               const sz = tableSize(t), b = s.edit ? undefined : activeAt(t), nx = !s.edit && !b ? nextAt(t) : undefined;
               const st = b ? STATUS[store.disp(b).k] : null;
-              const bg = st ? st.fill : '#FFFFFF', color = st ? st.ink : C.ink;
-              const sel = (selB && store.eff(selB).includes(t.id)) || (s.edit && s.selT === t.id), over = s.dragOver === t.id;
-              const border = s.edit ? '1.5px dashed #8A877F' : !st ? (nx ? `2px solid ${SOON}` : `1.5px solid ${C.ink}`) : '1.5px solid transparent';
+              const soon = !!nx && nx.start <= T + 90, later = !!nx && !soon;
+              const bg = st ? st.fill : later ? LATER.fill : '#FFFFFF', color = st ? st.ink : C.ink;
+              const sel = (selB && store.eff(selB).includes(t.id)) || s.selT === t.id, over = s.dragOver === t.id;
+              const border = s.edit ? `1.5px dashed ${tableZone(t) === 'river' ? C.teal : '#8A877F'}` : !st ? (soon ? `2px solid ${SOON}` : later ? `1.5px solid ${LATER.border}` : `1.5px solid ${C.ink}`) : '1.5px solid transparent';
               const ring = over ? `0 0 0 3px #FFFFFF, 0 0 0 5px ${C.teal}` : sel ? `0 0 0 3px #FFFFFF, 0 0 0 5px ${C.ink}` : st?.ring ? `0 0 0 2px ${st.ring}` : 'none';
               return (
                 <div key={t.id} {...store.dropTargetHandlers(t.id, !s.edit)} onPointerDown={e => store.startMove(t, e)}
-                  onClick={() => { if (s.edit) return; const bb = b || nx; store.setState({ selB: bb ? bb.id : null }); }}
+                  onClick={() => { if (!s.edit) store.setState(isLive && b ? { selB: b.id, selT: null } : { selT: t.id, selB: null }); }}
                   style={{ position: 'absolute', left: t.x + '%', top: t.y + '%', width: sz.w + '%', height: sz.h + '%', transform: `translate(-50%,-50%) rotate(${t.rot}deg)`, cursor: s.edit ? 'move' : 'pointer', touchAction: 'none' }}>
                   {chairSpots(t, k).map((c, i) => (
                     <span key={i} style={{ position: 'absolute', left: c.l, top: c.t, width: c.w, height: c.h, transform: 'translate(-50%,-50%)', borderRadius: 4 * k, background: st ? st.fill : '#FFFFFF', opacity: st ? 0.45 : 1, border: `1px solid ${st ? st.fill : '#8A877F'}` }} />
                   ))}
-                  <div style={{ position: 'absolute', inset: 0, background: bg, border, borderRadius: t.shape === 'round' ? '50%' : 8 * k, boxShadow: ring, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                  <div style={{ position: 'absolute', inset: 0, background: bg, border, borderRadius: t.shape === 'round' ? '50%' : 8 * k, boxShadow: ring, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'visible' }}>
                     <div style={{ transform: `rotate(${-t.rot}deg)`, display: 'flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.15, color, pointerEvents: 'none' }}>
                       <span style={{ fontFamily: MONO, fontSize: px(12), fontWeight: 600 }}>{t.label}</span>
-                      <span style={{ fontSize: px(11), fontWeight: 500, whiteSpace: 'nowrap', opacity: 0.9 }}>{b ? `${b.pax}/${t.seats}` : nx ? `→${hm(nx.start)}` : `${t.seats} ที่`}</span>
+                      <span style={{ fontSize: px(11), fontWeight: 500, whiteSpace: 'nowrap', opacity: 0.9 }}>{s.edit ? (tableZone(t) === 'river' ? 'ริมน้ำ' : `${t.seats} ที่`) : b ? `${b.pax}/${t.seats}` : nx ? `→${hm(nx.start)}` : `${t.seats} ที่`}</span>
                     </div>
                   </div>
                 </div>
               );
             })}
           </div>
+          </div>
         </div>
 
-        <div style={{ width: 188, flex: 'none', display: 'flex', flexDirection: 'column', gap: 12, overflow: 'auto' }}>
+        {!isLive && <div style={{ width: 188, flex: 'none', display: 'flex', flexDirection: 'column', gap: 12, overflow: 'auto' }}>
           <div style={{ display: 'grid', gap: 8, background: '#FFFFFF', border: `1px solid ${C.line3}`, borderRadius: 12, padding: 12 }}>
             <span style={{ fontSize: 12, color: C.muted }}>แสดงเวลา</span>
             <span style={{ fontFamily: MONO, fontSize: 26, fontWeight: 500, lineHeight: 1 }}>{hm(T)}</span>
@@ -129,9 +139,9 @@ export default function FloorPlan() {
           <div style={{ display: 'grid', gap: 10, background: '#FFFFFF', border: `1px solid ${C.line3}`, borderRadius: 12, padding: 12 }}>
             {s.edit
               ? <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.6 }}>โหมดแก้ไขผัง: ลากโต๊ะเพื่อย้าย · คลิกโต๊ะเพื่อแก้ชื่อและที่นั่งที่แผงด้านขวา</span>
-              : <><span style={{ fontSize: 12, fontWeight: 600, color: C.ink }}>สถานะโต๊ะ ณ {hm(T)}</span><Legend items={FLOOR_LEGEND} column /></>}
+              : <><FloorLegend column at={hm(T)} /><span style={{ fontSize: 11, color: C.faint, lineHeight: 1.5 }}>คลิกโต๊ะเพื่อดูการจองทั้งหมดของโต๊ะนั้น และรับ Walk-in</span></>}
           </div>
-        </div>
+        </div>}
       </div>
     </>
   );

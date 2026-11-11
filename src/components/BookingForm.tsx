@@ -2,7 +2,7 @@ import type { Channel, FormState } from '../types';
 import { store, useApp } from '../store';
 import { C, CH, MONO } from '../lib/constants';
 import { clock, SLOTS, addD, durDefault, fmtD, fmtDLong, fmtDur, hm } from '../lib/time';
-import { STAFF_DAYS } from '../../shared/rules';
+import { STAFF_DAYS, STAY } from '../../shared/rules';
 import MonthCalendar from './MonthCalendar';
 
 const label = { display: 'grid', gap: 6, fontSize: 13, fontWeight: 500, color: C.muted } as const;
@@ -52,6 +52,15 @@ export default function BookingForm() {
             <label style={label}>ชื่อลูกค้า<input value={f.name} onChange={e => setF('name', e.target.value)} placeholder="คุณ…" style={field} /></label>
             <label style={label}>เบอร์โทร / LINE ID<input value={f.phone} onChange={e => setF('phone', e.target.value)} placeholder="08x xxx xxxx" style={{ ...field, fontFamily: MONO }} /></label>
           </div>
+          <label style={label}>อีเมล · ส่งยืนยันการจองให้ลูกค้า (ไม่บังคับ)<input value={f.email} onChange={e => setF('email', e.target.value)} type="email" placeholder="name@example.com" style={field} /></label>
+          <div style={{ display: 'grid', gap: 8 }}>
+            <span style={caption}>สถานะ</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {([['confirmed', 'ยืนยันแล้ว'], ['pending', 'สำรองโต๊ะ · รอชำระยอดใช้จ่ายขั้นต่ำ']] as const).map(([k, l]) => (
+                <button key={k} onClick={() => setF('status', k)} style={{ borderRadius: 20, padding: '7px 14px', fontSize: 13, cursor: 'pointer', ...pick(f.status === k) }}>{l}</button>
+              ))}
+            </div>
+          </div>
           <div style={{ display: 'grid', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
               <span style={caption}>วันที่</span>
@@ -83,9 +92,9 @@ export default function BookingForm() {
             </div>
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
-            <span style={caption}>ระยะเวลาโดยประมาณ · ตั้งอัตโนมัติตามจำนวนคน ปรับได้</span>
+            <span style={caption}>ระยะเวลา · มาตรฐาน 2 ชั่วโมง ปรับได้</span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {[60, 90, 120, 150, 180, 240].map(m => {
+              {[60, 90, STAY, 150, 180, 240].map(m => {
                 const a = fDur === m;
                 return (
                   <button key={m} onClick={() => setF('dur', m)} style={{ borderRadius: 20, padding: '7px 14px', fontSize: 13, cursor: 'pointer', ...pick(a) }}>
@@ -122,6 +131,7 @@ export default function BookingForm() {
             <div style={{ display: 'flex', gap: 8, fontSize: 12 }}>
               <span style={{ padding: '2px 7px', borderRadius: 4, fontWeight: 500, background: ch.bg, color: ch.c }}>{ch.l}</span>
               <span style={{ color: C.danger, fontWeight: 500 }}>รอจัดโต๊ะ</span>
+              {f.status === 'pending' && <span style={{ color: '#5B3F80', fontWeight: 500 }}>รอชำระ</span>}
             </div>
             <span style={{ fontFamily: MONO, fontSize: 11, color: C.faint }}>ES-{f.date.slice(2).replace(/-/g, '')}-···</span>
           </div>

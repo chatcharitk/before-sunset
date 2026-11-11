@@ -43,3 +43,16 @@ create index if not exists rate_hits_key_at_idx on rate_hits (key, at);
 
 -- v2: per-layout capacity (total guests in house + optional per-floor limits).
 alter table layouts add column if not exists capacity jsonb not null default '{"total":80,"floors":{}}';
+
+-- v3 (meeting 10 Nov 2026): reserved-awaiting-payment status, Minimum Spending, guest food preferences, settings.
+alter table bookings add column if not exists min_spend int;
+alter table bookings add column if not exists diets text[] not null default '{}';
+alter table bookings add column if not exists spice text;
+alter table bookings drop constraint if exists bookings_status_check;
+alter table bookings add constraint bookings_status_check check (status in ('pending','confirmed','seated','done','cancelled','noshow'));
+
+create table if not exists settings (
+  key         text primary key,
+  value       jsonb not null,
+  updated_at  timestamptz not null default now()
+);

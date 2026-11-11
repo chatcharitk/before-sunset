@@ -6,6 +6,9 @@ import DateBar from './components/DateBar';
 import Workspace from './components/Workspace';
 import BookingForm from './components/BookingForm';
 import History from './components/History';
+import Settings from './components/Settings';
+import Payments from './components/Payments';
+import LiveView from './components/LiveView';
 import Login from './components/Login';
 import Toast from './components/Toast';
 
@@ -18,6 +21,14 @@ export default function App() {
   if (!s.authed) return <><Login /><Toast /></>;
   if (!s.ready) return <><Centered>กำลังโหลดข้อมูลการจอง…</Centered><Toast /></>;
 
+  if (s.mode === 'live') return (
+    <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column', background: C.bg }}>
+      <Header />
+      <LiveView />
+      <Toast />
+    </div>
+  );
+
   const isWork = s.screen === 'timeline' || s.screen === 'floor';
   return (
     <div style={{ height: '100vh', minHeight: 700, display: 'flex', flexDirection: 'column', background: C.bg }}>
@@ -26,6 +37,8 @@ export default function App() {
       {isWork && <Workspace />}
       {s.screen === 'form' && <BookingForm />}
       {s.screen === 'history' && <History />}
+      {s.screen === 'payments' && <Payments />}
+      {s.screen === 'settings' && <Settings />}
       <Toast />
     </div>
   );

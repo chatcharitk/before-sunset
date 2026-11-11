@@ -26,7 +26,7 @@ const P = (cx: number, cy: number): Room => ({ k: 'pillar', l: cx - 2.6, t: cy -
 export const ROOMS: Record<number, Room[]> = {
   1: [{ k: 'river', l: 0, t: 0, w: 100, h: 2.3, label: 'แม่น้ำเจ้าพระยา' }, { k: 'zone', l: 0, t: 24.4, w: 100, h: 75.6 },
     { k: 'glass', l: 0, t: 24.1, w: 52.6, h: 0.6 }, { k: 'glass', l: 71.2, t: 24.1, w: 28.8, h: 0.6 },
-    { k: 'tag', l: 59.7, t: 14.8, w: 17, h: 2.2, label: 'โซนกลางแจ้ง' }, { k: 'tag', l: 59.7, t: 64.2, w: 17, h: 2.4, label: 'โซนในร่ม' },
+    { k: 'tag', l: 59.7, t: 14.8, w: 17, h: 2.2, label: 'โซนกลางแจ้ง' }, { k: 'tag', l: 59.7, t: 25.6, w: 17, h: 2.4, label: 'โซนในร่ม' },
     P(48.8, 26.7), P(49.1, 53.3), P(48.3, 73.6),
     { k: 'fix', l: 44.2, t: 60.5, w: 8.7, h: 10.7, label: 'จุดอาหาร' }, { k: 'fix', l: 88.2, t: 60.5, w: 11.8, h: 5.7, label: 'แคชเชียร์' },
     { k: 'bar', l: 85.1, t: 70, w: 5.5, h: 24.4, label: 'Counter Bar', v: 1 }, { k: 'fix', l: 90.6, t: 90.8, w: 9.4, h: 9.2, label: '' },
@@ -35,13 +35,39 @@ export const ROOMS: Record<number, Room[]> = {
     { k: 'door', l: 47.6, t: 93.6, w: 32, h: 6.4, label: 'ทางเข้า' }],
   2: [{ k: 'river', l: 0, t: 0, w: 100, h: 2.3, label: 'แม่น้ำเจ้าพระยา' }, { k: 'zone', l: 0, t: 15.8, w: 100, h: 84.2 },
     { k: 'glass', l: 0, t: 15.3, w: 44.8, h: 0.6 }, { k: 'glass', l: 58.2, t: 15.3, w: 41.8, h: 0.6 },
-    { k: 'tag', l: 43, t: 4.6, w: 15.6, h: 2.6, label: 'ระเบียง' }, { k: 'tag', l: 59.7, t: 64.2, w: 17, h: 2.4, label: 'โซนในร่ม' },
+    { k: 'tag', l: 43, t: 4.6, w: 15.6, h: 2.6, label: 'ระเบียง' }, { k: 'tag', l: 59.7, t: 17, w: 17, h: 2.4, label: 'โซนในร่ม' },
     P(60.8, 27.3), P(60.1, 50.6),
     { k: 'fix', l: 55.9, t: 35.5, w: 8.7, h: 10.8, label: 'จุดอาหาร' }, { k: 'fix', l: 88.2, t: 60.5, w: 11.8, h: 5.7, label: 'แคชเชียร์' },
     { k: 'bar', l: 85.1, t: 70, w: 5.5, h: 24.4, label: 'Counter Bar', v: 1 },
     { k: 'outline', l: 0, t: 67.5, w: 41.5, h: 32.5 }, { k: 'fix', l: 0.5, t: 84.5, w: 15.8, h: 13.9, label: 'บันได ↓ ชั้น 1' }, { k: 'fix', l: 28.1, t: 81.4, w: 11.8, h: 13.9, label: 'ห้องน้ำ' },
     { k: 'fix', l: 42.5, t: 88.9, w: 9.8, h: 10.6, label: '' }],
 };
+
+/** What the floor plans draw: only what helps choose a table (river, zones, glass line, zone labels, entrance). */
+const PLAN_KINDS: RoomKind[] = ['river', 'zone', 'glass', 'tag', 'door'];
+export const planRooms = (floor: number) => (ROOMS[floor] || []).filter(r => PLAN_KINDS.includes(r.k));
+
+/** Part of the plan to show, in % of the full plan. */
+export interface PlanView { x: number; y: number; w: number; h: number }
+export const FULL_VIEW: PlanView = { x: 0, y: 0, w: 100, h: 100 };
+/** Plan width / height of the full drawing. */
+export const PLAN_RATIO = 1488 / 2125;
+
+/** Crops the plan to the floor's tables (chairs included), always keeping the river at the top, so tables draw as large as possible. */
+export function planView(tables: Table[]): PlanView {
+  if (!tables.length) return FULL_VIEW;
+  let x0 = 100, x1 = 0, y1 = 0;
+  for (const t of tables) {
+    const s = tableSize(t), big = t.rot % 180 ? Math.max(s.w, s.h / AR) : 0;
+    // Chairs reach about 2.2% (sideways) / 1.6% (up-down) beyond the table edge.
+    const hw = Math.max(s.w, big) / 2 + 2.6, hh = Math.max(s.h, big * AR) / 2 + 2;
+    x0 = Math.min(x0, t.x - hw); x1 = Math.max(x1, t.x + hw); y1 = Math.max(y1, t.y + hh);
+  }
+  x0 = Math.max(0, x0); x1 = Math.min(100, x1); y1 = Math.min(100, y1);
+  return { x: x0, y: 0, w: x1 - x0, h: y1 };
+}
+/** Width / height of a view on screen. */
+export const viewRatio = (v: PlanView) => (v.w * PLAN_RATIO) / v.h;
 
 // [background, border, radius, color, fontSize, fontWeight]
 export const RS: Record<RoomKind, [string, string, string, string, string, number]> = {

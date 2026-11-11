@@ -1,7 +1,7 @@
 import { Pool, neon, neonConfig } from '@neondatabase/serverless';
 import ws from 'ws';
-import type { Booking, Capacity, Table } from '../shared/types.js';
-import { DEFAULT_CAPACITY } from '../shared/rules.js';
+import type { Booking, Capacity, Settings, Table } from '../shared/types.js';
+import { DEFAULT_CAPACITY, withDefaults } from '../shared/rules.js';
 import { HttpError } from './http.js';
 
 neonConfig.webSocketConstructor = ws;
@@ -55,7 +55,7 @@ export async function tx<T>(fn: (q: Db) => Promise<T>): Promise<T> {
 export const lockDate = (q: Db, date: string) => q.query(`select pg_advisory_xact_lock(hashtext('bookings:' || $1))`, [date]);
 
 export const BOOKING_COLS = `id, id as no, date::text as date, name, pax, start_min as start, dur, channel, phone, email,
-  contact_via as "contactVia", note, tables, status, deposit`;
+  contact_via as "contactVia", note, tables, status, deposit, min_spend as "minSpend", diets, spice`;
 
 export const dayBookings = (q: Db, date: string) => q.query<Booking>(`select ${BOOKING_COLS} from bookings where date = $1`, [date]);
 
@@ -80,4 +80,10 @@ export async function rateLimit(key: string, max: number, windowSec: number) {
      select count(*)::int as n from rate_hits where key = $1 and at >= now() - make_interval(secs => $2)`, [key, windowSec]);
   if (n >= max) throw new HttpError(429, 'มีการเรียกใช้บ่อยเกินไป กรุณาลองใหม่ภายหลัง');
   await db.query(`insert into rate_hits (key) values ($1)`, [key]);
+}
+
+/** Restaurant settings (pricing, festival days, email), with defaults for anything not saved yet. */
+export async function getSettings(q: Db): Promise<Settings> {
+  const rows = await q.query<{ value: Partial<Settings> }>(`select value from settings where key = 'main'`);
+  return withDefaults(rows[0]?.value);
 }

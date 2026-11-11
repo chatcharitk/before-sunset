@@ -1,8 +1,14 @@
 export type Channel = 'Phone' | 'LINE' | 'WhatsApp' | 'Email' | 'Online' | 'Walk-in';
-export type Status = 'confirmed' | 'seated' | 'done' | 'cancelled' | 'noshow';
-export type Screen = 'timeline' | 'floor' | 'form' | 'history';
+/** 'pending' = table reserved, waiting for the guest to pay the Minimum Spending. */
+export type Status = 'pending' | 'confirmed' | 'seated' | 'done' | 'cancelled' | 'noshow';
+export type Screen = 'timeline' | 'floor' | 'form' | 'payments' | 'history' | 'settings';
+/** Planning: days ahead, admin work. Live: today at the host stand. */
+export type Mode = 'plan' | 'live';
+/** Riverside or the rest of the restaurant; decides the Minimum Spending. */
+export type Zone = 'river' | 'inside';
 
-export interface Deposit { amt: number; method: string }
+/** Minimum Spending the guest has paid. */
+export interface Deposit { amt: number; method: string; at?: string }
 
 export interface Booking {
   id: string;
@@ -20,7 +26,12 @@ export interface Booking {
   note: string;
   tables: string[];
   status: Status;
+  /** Paid Minimum Spending (null = not paid). */
   deposit: Deposit | null;
+  /** Minimum Spending required for this booking (null = none set). */
+  minSpend: number | null;
+  diets: string[];
+  spice: string | null;
 }
 
 export interface Table {
@@ -33,12 +44,24 @@ export interface Table {
   shape: 'rect' | 'round';
   chairs: 'lr' | 'tb';
   rot: number;
+  /** Missing = derived from position (see tableZone). */
+  zone?: Zone;
 }
 
 /** Guests allowed in house at once. Floor limits are optional (missing or 0 = no floor limit). */
 export interface Capacity { total: number; floors: Record<string, number> }
 
 export interface Layout { name: string; tables: Table[]; capacity: Capacity }
+
+/** Party sizes up to `upTo` pay `weekday` / `holiday` (festival days). Larger parties contact the restaurant. */
+export interface PriceTier { upTo: number; weekday: number; holiday: number }
+export type MailEvent = 'created' | 'confirmed' | 'changed' | 'cancelled' | 'other';
+export interface Settings {
+  pricing: Record<Zone, PriceTier[]>;
+  /** Festival days (YYYY-MM-DD) that use the holiday price. */
+  holidays: string[];
+  email: { enabled: boolean; events: Record<MailEvent, boolean>; toAdmin: boolean; toGuest: boolean; admins: string[] };
+}
 
 export interface DragState { id: string; rowId: string; mode: 'move' | 'resize'; dm: number; dy: number }
 
@@ -51,6 +74,8 @@ export interface FormState {
   time: number;
   dur: number | null;
   note: string;
+  email: string;
+  status: 'confirmed' | 'pending';
 }
 
 export interface GuestState {
@@ -58,7 +83,7 @@ export interface GuestState {
   pax: number;
   date: string;
   time: number | null;
-  zone: string;
+  tables: string[];
   occasion: string;
   first: string;
   last: string;
@@ -67,11 +92,14 @@ export interface GuestState {
   email: string;
   contact: string;
   diets: string[];
+  spice: string;
   note: string;
   agree: boolean;
   submitting: boolean;
   error: string | null;
   no: string;
+  /** Minimum Spending of the confirmed booking. */
+  minSpend: number | null;
 }
 
 export interface AppState {
@@ -82,8 +110,10 @@ export interface AppState {
   /** A form submission is in flight. */
   busy: boolean;
   layouts: Record<string, Layout>;
+  settings: Settings | null;
   dayLayout: Record<string, string>;
   bookings: Booking[];
+  mode: Mode;
   screen: Screen;
   date: string;
   floor: number;
@@ -110,5 +140,5 @@ export interface AppState {
   form: FormState;
 }
 
-export type DispKind = 'cancelled' | 'noshow' | 'done' | 'over' | 'seated' | 'late' | 'needs' | 'partial' | 'confirmed';
+export type DispKind = 'pending' | 'cancelled' | 'noshow' | 'done' | 'over' | 'seated' | 'late' | 'needs' | 'partial' | 'confirmed';
 export interface Disp { k: DispKind; label: string; c: string; bg: string }

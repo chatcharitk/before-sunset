@@ -1,4 +1,4 @@
-import type { Booking, Capacity, Channel, Layout, Status } from './types';
+import type { Booking, Capacity, Channel, Deposit, Layout, Settings, Status, Zone } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -24,21 +24,25 @@ async function req<T>(method: string, path: string, data?: unknown): Promise<T> 
 export interface BookingPatch {
   start?: number; dur?: number; tables?: string[]; status?: Status;
   date?: string; name?: string; pax?: number; phone?: string; note?: string; channel?: Channel;
+  email?: string; minSpend?: number | null; deposit?: Omit<Deposit, 'at'> | null; diets?: string[]; spice?: string | null;
   /** Skip the table-reset buffer (staff confirmed back-to-back seating). */
   allowTight?: boolean;
 }
 
 export interface HistoryStats { total: number; guests: number; done: number; noshow: number; avg_dur: number | null; top_channel: string | null }
 export interface Slot { time: number; ok: boolean }
+export interface GuestTable { id: string; label: string; floor: number; x: number; y: number; seats: number; shape: 'rect' | 'round'; chairs: 'lr' | 'tb'; rot: number; zone: Zone; free: boolean }
+export interface GuestTables { tables: GuestTable[]; price: Record<Zone, number | null>; max: Record<Zone, number>; holiday: boolean }
+export interface NewBooking { date: string; name: string; pax: number; start: number; dur: number; channel: string; phone: string; note: string; email?: string; status?: 'pending' | 'confirmed' | 'seated'; tables?: string[]; minSpend?: number | null }
 
 export const api = {
   session: () => req<{ staff: boolean }>('GET', 'session'),
   login: (password: string) => req<{ staff: boolean }>('POST', 'login', { password }),
   logout: () => req<{ staff: boolean }>('POST', 'logout', {}),
 
+  pendingBookings: () => req<{ bookings: Booking[] }>('GET', 'bookings/pending'),
   bookings: (from: string, to: string) => req<{ bookings: Booking[] }>('GET', `bookings?from=${from}&to=${to}`),
-  createBooking: (b: { date: string; name: string; pax: number; start: number; dur: number; channel: string; phone: string; note: string }) =>
-    req<{ booking: Booking }>('POST', 'bookings', b),
+  createBooking: (b: NewBooking) => req<{ booking: Booking }>('POST', 'bookings', b),
   patchBooking: (id: string, p: BookingPatch) =>
     req<{ booking: Booking }>('PATCH', `bookings/${encodeURIComponent(id)}`, p),
   history: (range: string, status: string, q: string) =>
@@ -48,9 +52,12 @@ export const api = {
   saveLayout: (id: string, l: { name: string; tables: Layout['tables']; capacity: Capacity }) => req<{ ok: true }>('PUT', `layouts/${id}`, l),
   createLayout: (l: { name: string; tables: Layout['tables']; capacity: Capacity; date?: string }) => req<{ id: string }>('POST', 'layouts', l),
   deleteLayout: (id: string) => req<{ ok: true }>('DELETE', `layouts/${id}`),
+  settings: () => req<{ settings: Settings }>('GET', 'settings'),
+  saveSettings: (s: Settings) => req<{ settings: Settings }>('PUT', 'settings', s),
   setDayLayout: (date: string, layoutId: string) => req<{ ok: true }>('PUT', `day-layouts/${date}`, { layoutId }),
 
   publicConfig: () => req<{ online: boolean }>('GET', 'public/config'),
   availability: (date: string, pax: number) => req<{ date: string; slots: Slot[] }>('GET', `public/availability?date=${date}&pax=${pax}`),
-  guestBook: (g: unknown) => req<{ no: string; date: string; time: number; pax: number }>('POST', 'public/bookings', g),
+  guestTables: (date: string, time: number, pax: number) => req<GuestTables>('GET', `public/tables?date=${date}&time=${time}&pax=${pax}`),
+  guestBook: (g: unknown) => req<{ no: string; date: string; time: number; pax: number; minSpend: number | null }>('POST', 'public/bookings', g),
 };

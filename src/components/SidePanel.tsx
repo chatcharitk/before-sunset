@@ -3,7 +3,7 @@ import type { AppState, Booking, Capacity, Channel, Table } from '../types';
 import { store, useApp } from '../store';
 import { C, CH, MONO } from '../lib/constants';
 import { RD, mk } from '../lib/floor';
-import { CLOSE, OPEN, live } from '../../shared/rules';
+import { CLOSE, OPEN, STAY, ZONE_NAME, findClash, live, tableZone } from '../../shared/rules';
 import { STATUS } from '../lib/status';
 import { clock, fmtB, fmtD, fmtDur, hm } from '../lib/time';
 
@@ -12,7 +12,73 @@ export default function SidePanel() {
   const selB = s.bookings.find(b => b.id === s.selB && b.date === s.date);
   if (s.edit) return <LayoutEditor s={s} />;
   if (selB) return <BookingDetail key={selB.id} b={selB} />;
+  const selT = s.selT ? store.tablesFor(s.date).find(t => t.id === s.selT) : undefined;
+  if (selT) return <TableDetail key={selT.id} s={s} t={selT} />;
   return <DaySummary s={s} />;
+}
+
+/** All of a table's bookings for the day, plus a quick walk-in. */
+function TableDetail({ s, t }: { s: AppState; t: Table }) {
+  const [pax, setPax] = useState(Math.min(2, t.seats));
+  const [name, setName] = useState('');
+  const list = s.bookings.filter(b => b.date === s.date && b.tables.includes(t.id)).sort((a, b) => a.start - b.start);
+  const isToday = s.date === clock.today;
+  const now = Math.floor(clock.now / 15) * 15;
+  const busyNow = isToday ? findClash(list, t.id, now, now + 1, undefined, 0) : undefined;
+  // A walk-in may only stay until the table's next booking.
+  const start = Math.max(OPEN, now);
+  const next = list.find(b => live(b) && b.start >= start);
+  const room = Math.min(STAY, next ? next.start - start : STAY);
+  return (
+    <>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+        <div style={{ display: 'grid', gap: 4 }}>
+          <span style={{ fontSize: 12, color: C.muted }}>ชั้น {t.floor} · {ZONE_NAME[tableZone(t)]} · {t.seats} ที่นั่ง</span>
+          <span style={{ fontFamily: MONO, fontWeight: 600, fontSize: 24 }}>โต๊ะ {t.label}</span>
+        </div>
+        <button onClick={() => store.setState({ selT: null })} aria-label="ปิด" style={{ flex: 'none', border: 0, background: C.seg, borderRadius: 6, width: 28, height: 28, cursor: 'pointer', fontSize: 13 }}>✕</button>
+      </div>
+      <div style={{ display: 'grid', gap: 8 }}>
+        <span style={{ fontSize: 13, fontWeight: 500, color: C.muted }}>การจองของโต๊ะนี้ · {fmtD(s.date)} ({list.length})</span>
+        {list.length === 0 && <span style={{ fontSize: 13, color: C.faint }}>ยังไม่มีการจอง</span>}
+        {list.map(b => {
+          const d = store.disp(b);
+          return (
+            <button key={b.id} onClick={() => store.setState({ selB: b.id })}
+              style={{ display: 'grid', gap: 4, textAlign: 'left', borderStyle: 'solid', borderWidth: '1px 1px 1px 4px', borderColor: `${C.line} ${C.line} ${C.line} ${STATUS[d.k].fill}`, borderRadius: 10, background: '#FFFFFF', padding: '8px 10px', cursor: 'pointer', color: C.ink, opacity: live(b) ? 1 : 0.6 }}>
+              <span style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                <span style={{ fontFamily: MONO, fontSize: 12.5, fontWeight: 500 }}>{hm(b.start)}–{hm(b.start + b.dur)}</span>
+                <span style={{ fontSize: 12 }}>{b.pax} คน</span>
+              </span>
+              <span style={{ fontSize: 13, fontWeight: 500 }}>{b.name}</span>
+              <span style={{ alignSelf: 'start', fontSize: 11, fontWeight: 600, padding: '2px 6px', borderRadius: 4, background: d.bg, color: d.c }}>{d.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      {isToday && (
+        <div style={{ display: 'grid', gap: 10, background: C.bg, borderRadius: 12, padding: 14 }}>
+          <span style={{ fontSize: 13, fontWeight: 600 }}>รับ Walk-in ที่โต๊ะนี้</span>
+          {busyNow ? <span style={{ fontSize: 12, color: C.danger }}>โต๊ะนี้มีลูกค้าอยู่ตอนนี้ ({busyNow.name})</span>
+            : room < 30 ? <span style={{ fontSize: 12, color: C.danger }}>มีจองต่อเวลา {hm(next!.start)} ({next!.name}) — เหลือไม่ถึง 30 นาที</span> : (
+            <>
+              <input value={name} onChange={e => setName(e.target.value)} placeholder="ชื่อลูกค้า (ไม่บังคับ)" maxLength={80} style={field} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
+                <button onClick={() => setPax(p => Math.max(1, p - 1))} style={step}>−</button>
+                <span style={{ fontWeight: 600, minWidth: 20, textAlign: 'center' }}>{pax}</span>
+                <button onClick={() => setPax(p => Math.min(40, p + 1))} style={step}>+</button>
+                <span>คน</span>
+              </div>
+              {room < STAY && <span style={{ fontSize: 12, color: '#8A6212' }}>มีจองต่อเวลา {hm(next!.start)} — นั่งได้ {fmtDur(room)}</span>}
+              {pax > t.seats && <span style={{ fontSize: 12, color: '#8A6212' }}>เกินที่นั่งของโต๊ะ ({t.seats}) — รวมโต๊ะเพิ่มได้หลัง Check in</span>}
+              <button onClick={() => { if (!s.busy) void store.walkIn(t.id, pax, name.trim(), room); }} disabled={s.busy}
+                style={{ borderRadius: 8, padding: 10, fontSize: 13, fontWeight: 600, cursor: 'pointer', ...ACTION_STYLE.primary }}>Walk-in · Check in เลย ({hm(start)}–{hm(start + room)})</button>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
 }
 
 function DaySummary({ s }: { s: AppState }) {
@@ -30,7 +96,8 @@ function DaySummary({ s }: { s: AppState }) {
   }
   stats.push({ k: 'ไม่มาตามนัด', v: String(dayB.filter(b => b.status === 'noshow').length), color: C.ink });
   stats.push({ k: 'ยกเลิก', v: String(dayB.filter(b => b.status === 'cancelled').length), color: C.ink });
-  stats.push({ k: 'มัดจำรับแล้ว', v: fmtB(dayLive.reduce((a, b) => a + (b.deposit ? b.deposit.amt : 0), 0)), color: C.ink });
+  stats.push({ k: 'สำรองโต๊ะ · รอชำระ', v: String(dayB.filter(b => b.status === 'pending').length), color: STATUS.pending.chipInk });
+  stats.push({ k: 'ยอดใช้จ่ายขั้นต่ำที่รับแล้ว', v: fmtB(dayLive.reduce((a, b) => a + (b.deposit ? b.deposit.amt : 0), 0)), color: C.ink });
   stats.push({ k: 'ผังโต๊ะ', v: s.layouts[store.layoutId(s.date)]?.name || '—', color: C.ink });
 
   const chCount: Partial<Record<Channel, number>> = {};
@@ -86,7 +153,11 @@ function BookingDetail({ b }: { b: Booking }) {
   const sel = store.dec(b);
   const A = (label: string, fn: () => void, kind: ActionKind) => ({ label, fn, kind });
   let actions: ReturnType<typeof A>[] = [];
-  if (b.status === 'confirmed') {
+  if (b.status === 'pending') {
+    actions = [A('ยืนยันการจอง (ไม่ต้องชำระ)', () => store.setStatus(b, 'confirmed'), 'outline')];
+    if (b.tables.length) actions.push(A('นำออกจากโต๊ะ', () => store.saveB(b.id, { tables: [] }), 'outline'));
+    actions.push(A('ยกเลิกการจอง', () => store.setStatus(b, 'cancelled'), 'danger'));
+  } else if (b.status === 'confirmed') {
     actions = [A('Check in', () => store.setStatus(b, 'seated'), 'primary'), A('ไม่มาตามนัด', () => store.setStatus(b, 'noshow'), 'outline')];
     if (b.tables.length) actions.push(A('นำออกจากโต๊ะ', () => store.saveB(b.id, { tables: [] }), 'outline'));
     actions.push(A('ยกเลิกการจอง', () => store.setStatus(b, 'cancelled'), 'danger'));
@@ -122,9 +193,11 @@ function BookingDetail({ b }: { b: Booking }) {
             {b.contactVia && <><span style={k}>ยืนยันทาง</span><span>{b.contactVia}</span></>}
             <span style={k}>ช่องทาง</span><span><span style={{ padding: '2px 7px', borderRadius: 4, fontSize: 12, fontWeight: 500, background: sel.chBg, color: sel.chColor }}>{sel.chLabel}</span></span>
             <span style={k}>โต๊ะ</span><span style={{ fontFamily: MONO }}>{sel.tablesText}</span>
-            <span style={k}>มัดจำ</span><span style={{ color: sel.depColor }}>{sel.depText}</span>
+            {(b.diets.length > 0 || b.spice) && <><span style={k}>อาหาร</span><span style={{ color: b.diets.length ? C.danger : C.ink }}>{[...b.diets, b.spice].filter(Boolean).join(' · ')}</span></>}
           </div>
           {b.note && <div style={{ fontSize: 13, lineHeight: 1.6, background: C.bg, borderRadius: 8, padding: 12 }}>{b.note}</div>}
+          <Payment b={b} />
+          {live(b) && b.status !== 'done' && <MergeTables b={b} />}
           <div style={{ display: 'grid', gap: 8 }}>
             <button onClick={() => setEditing(true)} style={{ borderRadius: 8, padding: 10, fontSize: 13, fontWeight: 500, cursor: 'pointer', ...ACTION_STYLE.outline }}>แก้ไขรายละเอียด</button>
             {actions.map(a => (
@@ -137,15 +210,85 @@ function BookingDetail({ b }: { b: Booking }) {
   );
 }
 
+/** Minimum Spending: amount due and whether it has been paid. */
+function Payment({ b }: { b: Booking }) {
+  const suggested = store.suggestedMinSpend(b);
+  const due = b.minSpend ?? suggested;
+  const [amt, setAmt] = useState(due ?? 0);
+  return (
+    <div style={{ display: 'grid', gap: 8, background: b.deposit ? '#E8F2EC' : b.status === 'pending' ? STATUS.pending.chipBg : C.bg, borderRadius: 12, padding: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+        <span style={{ fontSize: 12, fontWeight: 600 }}>ยอดใช้จ่ายขั้นต่ำ (Minimum Spending)</span>
+        <span style={{ fontFamily: MONO, fontSize: 15, fontWeight: 600 }}>{due != null ? fmtB(due) : '—'}</span>
+      </div>
+      {b.minSpend == null && suggested != null && <span style={{ fontSize: 11, color: C.muted }}>ยอดตามโซนโต๊ะและจำนวนคน</span>}
+      {b.deposit ? (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontSize: 12, color: '#1F6B3A', fontWeight: 500 }}>✓ ชำระแล้ว {fmtB(b.deposit.amt)} · {b.deposit.method}{b.deposit.at ? ` · ${fmtD(b.deposit.at)}` : ''}</span>
+          <button onClick={() => window.confirm('ยกเลิกบันทึกการชำระเงินนี้?') && store.saveB(b.id, { deposit: null })} style={{ border: 0, background: 'transparent', color: C.muted, fontSize: 11, cursor: 'pointer' }}>แก้ไข</button>
+        </div>
+      ) : live(b) && b.status !== 'done' ? (
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <NumInput value={amt} empty={0} onChange={setAmt} />
+          <button onClick={() => amt > 0 && store.recordPayment(b, amt)} disabled={amt <= 0}
+            style={{ flex: 1, borderRadius: 8, padding: '8px 6px', fontSize: 12, fontWeight: 600, cursor: amt > 0 ? 'pointer' : 'not-allowed', ...ACTION_STYLE.primary, background: amt > 0 ? STATUS.seated.fill : C.disabled }}>
+            {b.status === 'pending' ? 'รับชำระแล้ว · ยืนยัน' : 'บันทึกรับชำระ'}
+          </button>
+        </div>
+      ) : <span style={{ fontSize: 12, color: C.muted }}>ยังไม่ชำระ</span>}
+    </div>
+  );
+}
+
+/** Add or remove tables for a booking: free tables on the same floor, nearest first. */
+function MergeTables({ b }: { b: Booking }) {
+  const [open, setOpen] = useState(false);
+  const all = store.tablesFor(b.date), cur = store.eff(b);
+  const first = all.find(t => t.id === cur[0]);
+  const day = store.day(b.date);
+  const seats = store.seats(b);
+  const options = all
+    .filter(t => (!first || t.floor === first.floor) && (cur.includes(t.id) || !findClash(day, t.id, b.start, b.start + b.dur, b.id, 0)))
+    .sort((x, y) => first ? Math.hypot(x.x - first.x, (x.y - first.y) * 1.4) - Math.hypot(y.x - first.x, (y.y - first.y) * 1.4) : x.floor - y.floor || x.y - y.y)
+    .slice(0, 12);
+  const toggle = (id: string) => {
+    const tables = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+    if (store.change(b.id, { tables })) store.say(tables.length ? `${b.name} → ${store.tnames(b.date, tables, ' + ')} (${store.seats(b, tables)} ที่)` : `${b.name} · นำออกจากโต๊ะแล้ว`);
+  };
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <button onClick={() => setOpen(o => !o)} style={{ display: 'flex', justifyContent: 'space-between', border: 0, background: 'transparent', padding: 0, cursor: 'pointer', fontSize: 13, fontWeight: 500, color: C.ink }}>
+        <span>จัดโต๊ะ / รวมโต๊ะ <span style={{ color: seats < b.pax ? C.danger : C.muted, fontWeight: 400 }}>· {seats}/{b.pax} ที่</span></span><span style={{ color: C.muted }}>{open ? '▴' : '▾'}</span>
+      </button>
+      {open && (
+        <>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {options.map(t => {
+              const on = cur.includes(t.id);
+              return (
+                <button key={t.id} onClick={() => toggle(t.id)} aria-pressed={on}
+                  style={{ border: `1px solid ${on ? C.ink : C.line2}`, background: on ? C.ink : '#FFFFFF', color: on ? '#FFFFFF' : C.ink, borderRadius: 8, padding: '6px 9px', fontSize: 12, fontFamily: MONO, cursor: 'pointer' }}>
+                  {t.floor}-{t.label} · {t.seats}
+                </button>
+              );
+            })}
+          </div>
+          <span style={{ fontSize: 11, color: C.faint, lineHeight: 1.5 }}>แสดงโต๊ะว่างในชั้นเดียวกัน เรียงจากใกล้ที่สุด · กลุ่มเกิน 6 คน (ริมน้ำ) / 8 คน ให้ Admin จัดโต๊ะ</span>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Edit name, contact, date, time, duration, party size, channel and note. */
 function BookingEditForm({ b, onDone }: { b: Booking; onDone: () => void }) {
   const { busy } = useApp();
-  const [f, setF] = useState({ name: b.name, phone: b.phone === '—' ? '' : b.phone, date: b.date, start: b.start, dur: b.dur, pax: b.pax, channel: b.channel, note: b.note });
+  const [f, setF] = useState({ name: b.name, phone: b.phone === '—' ? '' : b.phone, email: b.email || '', date: b.date, start: b.start, dur: b.dur, pax: b.pax, channel: b.channel, note: b.note, minSpend: b.minSpend ?? 0 });
   const set = <K extends keyof typeof f>(key: K, v: (typeof f)[K]) => setF(x => ({ ...x, [key]: v }));
   const moved = f.date !== b.date;
   // Live check on the same day; a move to another day is checked by the server.
   // Hard problems block saving; a clash only within the table-reset buffer is confirmed on save.
-  const warn = !moved && live(b) ? store.check({ ...b, ...f, tables: store.eff(b) }, 0) : null;
+  const warn = !moved && live(b) ? store.check({ ...b, ...f, email: f.email || null, minSpend: f.minSpend || null, tables: store.eff(b) }, 0) : null;
   const times = TIMES.includes(f.start) ? TIMES : [...TIMES, f.start].sort((x, y) => x - y);
   const durs = DURS.includes(f.dur) ? DURS : [...DURS, f.dur].sort((x, y) => x - y);
 
@@ -155,6 +298,8 @@ function BookingEditForm({ b, onDone }: { b: Booking; onDone: () => void }) {
     if (f.name.trim() !== b.name) patch.name = f.name.trim();
     if ((f.phone.trim() || '—') !== b.phone) patch.phone = f.phone.trim() || '—';
     if (f.note.trim() !== b.note) patch.note = f.note.trim();
+    if (f.email.trim() !== (b.email || '')) patch.email = f.email.trim();
+    if ((f.minSpend || null) !== b.minSpend) patch.minSpend = f.minSpend || null;
     (['date', 'start', 'dur', 'pax', 'channel'] as const).forEach(key => { if (f[key] !== b[key]) patch[key] = f[key]; });
     if (!Object.keys(patch).length) { onDone(); return; }
     if (await store.editBooking(b.id, patch)) onDone();
@@ -164,6 +309,7 @@ function BookingEditForm({ b, onDone }: { b: Booking; onDone: () => void }) {
     <div style={{ display: 'grid', gap: 12 }}>
       <label style={lbl}>ชื่อลูกค้า<input value={f.name} onChange={e => set('name', e.target.value)} maxLength={80} style={field} /></label>
       <label style={lbl}>เบอร์โทร / LINE ID<input value={f.phone} onChange={e => set('phone', e.target.value)} maxLength={60} style={{ ...field, fontFamily: MONO }} /></label>
+      <label style={lbl}>อีเมล (ส่งแจ้งเตือนให้ลูกค้า)<input value={f.email} onChange={e => set('email', e.target.value)} type="email" maxLength={120} style={field} /></label>
       <label style={lbl}>วันที่<input type="date" value={f.date} onChange={e => e.target.value && set('date', e.target.value)} style={field} /></label>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <label style={lbl}>เวลามาถึง
@@ -190,6 +336,7 @@ function BookingEditForm({ b, onDone }: { b: Booking; onDone: () => void }) {
           {(Object.keys(CH) as Channel[]).map(c => <option key={c} value={c}>{CH[c].l}</option>)}
         </select>
       </label>
+      <div style={{ ...lbl, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>ยอดใช้จ่ายขั้นต่ำ (บาท)<NumInput value={f.minSpend} empty={0} placeholder="ไม่มี" onChange={n => set('minSpend', n)} /></div>
       <label style={lbl}>หมายเหตุ<textarea value={f.note} onChange={e => set('note', e.target.value)} rows={2} maxLength={500} style={{ ...field, resize: 'vertical' }} /></label>
       {moved && b.tables.length > 0 && <span style={{ fontSize: 12, color: '#8A6212', lineHeight: 1.5 }}>ย้ายไป {fmtD(f.date)} — โต๊ะเดิมจะถูกนำออก ต้องจัดโต๊ะใหม่</span>}
       {warn && <span role="alert" style={{ fontSize: 12, color: C.danger, lineHeight: 1.5 }}>{warn}</span>}
@@ -311,6 +458,15 @@ function LayoutEditor({ s }: { s: AppState }) {
               <button onClick={() => selT.seats > 1 && store.updDraft(selT.id, { seats: selT.seats - 1 })} style={sq}>−</button>
               <span style={{ fontFamily: MONO, fontSize: 15, minWidth: 20, textAlign: 'center' }}>{selT.seats}</span>
               <button onClick={() => selT.seats < 16 && store.updDraft(selT.id, { seats: selT.seats + 1 })} style={sq}>+</button>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gap: 6 }}>
+            <span style={{ fontSize: 13 }}>โซน (ใช้คิดยอดใช้จ่ายขั้นต่ำ)</span>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, background: C.seg, padding: 3, borderRadius: 8 }}>
+              {(['river', 'inside'] as const).map(z => {
+                const a = tableZone(selT) === z;
+                return <button key={z} onClick={() => store.updDraft(selT.id, { zone: z })} style={{ border: 0, borderRadius: 6, padding: '7px 4px', fontSize: 12, cursor: 'pointer', background: a ? C.ink : 'transparent', color: a ? '#FFFFFF' : C.ink }}>{ZONE_NAME[z]}</button>;
+              })}
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>

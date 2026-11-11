@@ -1,13 +1,17 @@
 // Request body validation for the API (zod).
 import { z } from 'zod';
-import { CLOSE, GUEST_MAX_PAX, MAX_DUR, OPEN, SLOTS } from './rules.js';
+import { CLOSE, GUEST_MAX_PAX, GUEST_SLOTS, MAX_DUR, OPEN } from './rules.js';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'invalid date');
 const minutes = z.number().int().min(OPEN).max(CLOSE);
 const text = (max: number) => z.string().trim().max(max);
 
 export const channel = z.enum(['Phone', 'LINE', 'WhatsApp', 'Email', 'Online', 'Walk-in']);
-export const status = z.enum(['confirmed', 'seated', 'done', 'cancelled', 'noshow']);
+export const status = z.enum(['pending', 'confirmed', 'seated', 'done', 'cancelled', 'noshow']);
+const email = z.union([z.literal(''), z.string().trim().email().max(120)]);
+const tableIds = z.array(z.string().max(40)).max(8);
+const amount = z.number().int().min(0).max(1_000_000);
+const diets = z.array(text(40)).max(10);
 
 export const loginBody = z.object({ password: z.string().min(1).max(200) });
 
@@ -21,12 +25,17 @@ export const staffBookingBody = z.object({
   channel: channel.exclude(['Online']),
   phone: text(60),
   note: text(500),
+  email: email.optional(),
+  /** 'pending' = table reserved until the Minimum Spending is paid; 'seated' = walk-in seated now. */
+  status: z.enum(['pending', 'confirmed', 'seated']).optional(),
+  tables: tableIds.optional(),
+  minSpend: amount.nullable().optional(),
 });
 
 export const bookingPatch = z.object({
   start: minutes.optional(),
   dur: z.number().int().min(30).max(MAX_DUR).multipleOf(15).optional(),
-  tables: z.array(z.string().max(40)).max(8).optional(),
+  tables: tableIds.optional(),
   status: status.optional(),
   // Booking details (staff edit)
   date: date.optional(),
@@ -35,6 +44,12 @@ export const bookingPatch = z.object({
   phone: text(60).optional(),
   note: text(500).optional(),
   channel: channel.optional(),
+  email: email.optional(),
+  minSpend: amount.nullable().optional(),
+  /** Minimum Spending received (null = clear). */
+  deposit: z.object({ amt: amount, method: text(40).min(1) }).nullable().optional(),
+  diets: diets.optional(),
+  spice: text(40).nullable().optional(),
   /** Staff confirmed seating back-to-back without the table-reset buffer. */
   allowTight: z.boolean().optional(),
 }).refine(p => Object.keys(p).some(k => k !== 'allowTight'), 'empty patch');
@@ -42,17 +57,18 @@ export const bookingPatch = z.object({
 /** Public online booking from the guest page. */
 export const guestBookingBody = z.object({
   date,
-  time: z.number().int().refine(t => SLOTS.includes(t), 'invalid time'),
+  time: z.number().int().refine(t => GUEST_SLOTS.includes(t), 'invalid time'),
   pax: z.number().int().min(1).max(GUEST_MAX_PAX),
+  tables: z.array(z.string().max(40)).min(1).max(4),
   first: text(60).min(1),
   last: text(60),
   cc: z.string().regex(/^\+\d{1,4}$/),
   phone: z.string().trim().regex(/^[\d\s-]{6,20}$/, 'invalid phone'),
-  email: z.union([z.literal(''), z.string().trim().email().max(120)]),
-  contact: z.enum(['LINE', 'WhatsApp', 'อีเมล', 'SMS']),
-  zone: text(60),
+  email: z.string().trim().email().max(120),
+  contact: z.enum(['LINE', 'WhatsApp', 'Email', 'Facebook']),
   occasion: text(60),
-  diets: z.array(text(40)).max(10),
+  diets,
+  spice: text(40),
   note: text(500),
   agree: z.literal(true),
   website: z.string().max(0).optional(), // honeypot: must stay empty
@@ -68,6 +84,7 @@ export const tableSchema = z.object({
   shape: z.enum(['rect', 'round']),
   chairs: z.enum(['lr', 'tb']),
   rot: z.number().min(-360).max(360),
+  zone: z.enum(['river', 'inside']).optional(),
 });
 /** Table ids unique; labels unique per floor. */
 const tableList = z.array(tableSchema).max(200).superRefine((ts, ctx) => {
@@ -89,3 +106,17 @@ export const dayLayoutBody = z.object({ layoutId: z.string().min(1).max(40) });
 
 export type GuestBookingBody = z.infer<typeof guestBookingBody>;
 export type StaffBookingBody = z.infer<typeof staffBookingBody>;
+
+const tier = z.object({ upTo: z.number().int().min(1).max(40), weekday: amount, holiday: amount });
+const tiers = z.array(tier).min(1).max(10).refine(ts => new Set(ts.map(t => t.upTo)).size === ts.length, 'จำนวนคนซ้ำกัน');
+export const settingsBody = z.object({
+  pricing: z.object({ river: tiers, inside: tiers }),
+  holidays: z.array(date).max(400),
+  email: z.object({
+    enabled: z.boolean(),
+    events: z.object({ created: z.boolean(), confirmed: z.boolean(), changed: z.boolean(), cancelled: z.boolean(), other: z.boolean() }),
+    toAdmin: z.boolean(),
+    toGuest: z.boolean(),
+    admins: z.array(z.string().trim().email().max(120)).max(10),
+  }),
+});

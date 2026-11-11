@@ -93,7 +93,7 @@ function Card({ b, s }: { b: Booking; s: AppState }) {
   return (
     <div draggable={can} onDragStart={e => store.startDnd(b.id, e)} onDragEnd={store.endDnd}
       onClick={() => store.setState({ selB: b.id, edit: false, draft: null })}
-      style={{ background: '#FFFFFF', border: `1px solid ${sel ? C.ink : C.line}`, borderLeft: `4px solid ${st.ring || st.fill}`, boxShadow: sel ? `0 0 0 1px ${C.ink}` : 'none', borderRadius: 12, padding: '10px 12px 10px 11px', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', minWidth: 0, gap: 5, cursor: can ? 'grab' : 'pointer', opacity: s.dragging === b.id ? 0.4 : live(b) ? 1 : 0.65 }}>
+      style={{ background: '#FFFFFF', borderStyle: 'solid', borderWidth: '1px 1px 1px 4px', borderColor: `${sel ? C.ink : C.line} ${sel ? C.ink : C.line} ${sel ? C.ink : C.line} ${st.ring || st.fill}`, boxShadow: sel ? `0 0 0 1px ${C.ink}` : 'none', borderRadius: 12, padding: '10px 12px 10px 11px', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', minWidth: 0, gap: 5, cursor: can ? 'grab' : 'pointer', opacity: s.dragging === b.id ? 0.4 : live(b) ? 1 : 0.65 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ flex: 'none', fontFamily: MONO, fontSize: 12.5, fontWeight: 500 }}>{d.timeText}</span>
         <span style={{ flex: 1 }} />

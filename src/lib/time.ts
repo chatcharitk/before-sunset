@@ -13,12 +13,20 @@ export const fmtDLong = (s: string) => `${fmtD(s)} ${d2o(s).getUTCFullYear() + 5
 export const fmtDur = (m: number) => (m < 60 ? `${m} น.` : m % 60 ? `${Math.floor(m / 60)} ชม. ${m % 60} น.` : `${m / 60} ชม.`);
 export const fmtB = (n: number) => '฿' + n.toLocaleString('en-US');
 
+/** Dev only: `?at=19:00` pretends it is that time today, to try Live mode outside service hours. */
+const SHIFT_MS = (() => {
+  if (!import.meta.env.DEV) return 0;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(new URLSearchParams(location.search).get('at') || '');
+  return m ? (+m[1] * 60 + +m[2] - venueNow().now) * 60_000 : 0;
+})();
+const nowDate = () => new Date(Date.now() + SHIFT_MS);
+
 /** Restaurant-local (Bangkok) date and minutes since midnight. Refreshed by `tickClock`. */
-export const clock = venueNow();
+export const clock = venueNow(nowDate());
 
 /** Updates `clock`; returns true if the minute changed. */
 export function tickClock() {
-  const c = venueNow();
+  const c = venueNow(nowDate());
   const changed = c.today !== clock.today || c.now !== clock.now;
   Object.assign(clock, c);
   return changed;
