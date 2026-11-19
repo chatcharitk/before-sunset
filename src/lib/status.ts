@@ -49,18 +49,17 @@ export const LEGEND: LegendItem[] = [
   { label: 'เกินเวลา', fill: BLUE.fill, ring: RED.fill },
   { label: 'เสร็จแล้ว', fill: GREY.fill },
 ];
-/** Floor-plan key: each sample looks like a table and shows the text the table shows. */
-export interface FloorKey { label: string; fill: string; ink: string; border: string; ring?: string; sample: string }
-export const FLOOR_FREE: FloorKey[] = [
-  { label: 'ว่าง', fill: '#FFFFFF', ink: '#1C1B19', border: '1.5px solid #1C1B19', sample: '4 ที่' },
-  { label: 'ว่าง · มีลูกค้าจองจะมาภายใน 90 นาที', fill: '#FFFFFF', ink: '#1C1B19', border: `2px solid ${SOON}`, sample: '→19:30' },
-  { label: 'ว่างตอนนี้ · มีจองช่วงหลังของวัน', fill: LATER.fill, ink: '#1C1B19', border: `1.5px solid ${LATER.border}`, sample: '→21:00' },
-];
-export const FLOOR_BUSY: FloorKey[] = [
-  { label: 'สำรองโต๊ะ · รอชำระยอดขั้นต่ำ', fill: VIOLET.fill, ink: VIOLET.ink, border: '1.5px solid transparent', sample: '2/4' },
-  { label: 'ยืนยันแล้ว · รอลูกค้ามาถึง', fill: GREEN.fill, ink: GREEN.ink, border: '1.5px solid transparent', sample: '2/4' },
-  { label: 'Check in แล้ว · ลูกค้านั่งอยู่', fill: BLUE.fill, ink: BLUE.ink, border: '1.5px solid transparent', sample: '2/4' },
-  { label: 'นั่งเกินเวลาที่จอง', fill: BLUE.fill, ink: BLUE.ink, border: '1.5px solid transparent', ring: RED.fill, sample: '2/4' },
-  { label: 'ลูกค้ามาสาย (เกิน 15 นาที)', fill: RED.fill, ink: RED.ink, border: '1.5px solid transparent', sample: '2/4' },
-  { label: 'ที่นั่งไม่พอ · ต้องรวมโต๊ะ', fill: AMBER.fill, ink: AMBER.ink, border: '1.5px solid transparent', sample: '6/4' },
+/** Floor-plan key: a plain swatch plus one or two words. */
+export interface FloorKey { label: string; fill: string; border: string; ring?: string }
+const NONE = '1.5px solid transparent';
+export const FLOOR_KEY: FloorKey[] = [
+  { label: 'ว่าง', fill: '#FFFFFF', border: '1.5px solid #1C1B19' },
+  { label: 'จองเร็ว ๆ นี้', fill: '#FFFFFF', border: `2.5px solid ${SOON}` },
+  { label: 'จองทีหลัง', fill: LATER.fill, border: `1.5px solid ${LATER.border}` },
+  { label: 'รอชำระ', fill: VIOLET.fill, border: NONE },
+  { label: 'รอลูกค้า', fill: GREEN.fill, border: NONE },
+  { label: 'นั่งอยู่', fill: BLUE.fill, border: NONE },
+  { label: 'มาสาย', fill: RED.fill, border: NONE },
+  { label: 'เกินเวลา', fill: BLUE.fill, border: NONE, ring: RED.fill },
+  { label: 'ที่นั่งไม่พอ', fill: AMBER.fill, border: NONE },
 ];

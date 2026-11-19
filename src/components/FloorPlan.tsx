@@ -6,7 +6,7 @@ import { C, MONO, seg } from '../lib/constants';
 import { FULL_VIEW, PLAN_RATIO, RS, chairSpots, planRooms, planView, tableSize, viewRatio } from '../lib/floor';
 import { live, tableZone } from '../../shared/rules';
 import { clock, hm } from '../lib/time';
-import { LATER, SOON, STATUS } from '../lib/status';
+import { FLOOR_KEY, LATER, SOON, STATUS } from '../lib/status';
 import FloorLegend from './FloorLegend';
 
 /** Reference full-plan width the font and chair sizes were designed at. */
@@ -30,6 +30,28 @@ function useFit(ratio: number) {
   return { ref, ...size };
 }
 
+/** Live size of the element. */
+function useBox() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    const measure = () => setSize(p => (p.w === el.clientWidth && p.h === el.clientHeight ? p : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return { ref, ...size };
+}
+
+const GAP = 12;
+/** Height of the colour key laid out in rows across `w` px (items are at least 130px wide). */
+const keyRowsH = (w: number) => {
+  const rows = Math.ceil(FLOOR_KEY.length / Math.max(1, Math.floor((w - 24 + 8) / 138)));
+  return rows * 18 + (rows - 1) * 10 + 26;
+};
+
 /** `live`: today at the current time, no slider or layout editing; tapping an occupied table opens its booking. */
 export default function FloorPlan({ live: isLive = false }: { live?: boolean }) {
   const s = useApp();
@@ -51,7 +73,15 @@ export default function FloorPlan({ live: isLive = false }: { live?: boolean }) 
   // Zoomed to this floor's tables; the whole drawing while editing so tables can go anywhere.
   const floorTables = tables.filter(t => t.floor === s.floor);
   const view = s.edit ? FULL_VIEW : planView(floorTables);
-  const fit = useFit(+viewRatio(view).toFixed(3));
+  const ratio = +viewRatio(view).toFixed(3);
+  // Controls go wherever the plan doesn't need the room: a slim column beside it on wide screens,
+  // above and below it on tall ones. Pick whichever leaves the bigger plan.
+  const box = useBox();
+  const sideW = isLive ? 170 : 188;
+  const sideFit = Math.min(box.w - sideW - GAP, box.h * ratio);
+  const stackFit = Math.min(box.w, (box.h - 44 - keyRowsH(box.w) - (isLive ? 0 : 52) - GAP * (isLive ? 2 : 3)) * ratio);
+  const side = sideFit >= stackFit;
+  const fit = useFit(ratio);
   const fullW = fit.w * 100 / view.w, fullH = fullW / PLAN_RATIO;
   const k = fit.w ? fullW / BASE_W : 1;
   const door = rooms.find(r => r.k === 'door');
@@ -59,37 +89,56 @@ export default function FloorPlan({ live: isLive = false }: { live?: boolean }) 
   /** Font size scaled with the plan (gentler than the plan itself so labels stay readable), never below 9px. */
   const px = (n: number) => Math.max(9, +(n * Math.min(1.2, k ** 0.6)).toFixed(1));
 
-  return (
-    <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 2, background: C.seg, padding: 3, borderRadius: 8 }}>
-          {[1, 2].map(k => (
-            <button key={k} onClick={() => store.setState({ floor: k, selT: null })}
-              style={{ border: 0, borderRadius: 6, padding: '7px 12px', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', cursor: 'pointer', ...seg(s.floor === k), display: 'flex', gap: 8, alignItems: 'baseline' }}>
-              ชั้น {k}<span style={{ fontSize: 11, opacity: 0.75 }}>ว่าง {floorFree(k)} / {floorAll(k)}</span>
-            </button>
-          ))}
-        </div>
-        {isLive ? null : <>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: C.muted }}>
-          <span style={{ whiteSpace: 'nowrap' }}>ผังโต๊ะ</span>
-          <div style={{ display: 'flex', gap: 2, background: C.seg, padding: 3, borderRadius: 8, flexWrap: 'wrap' }}>
-            {Object.keys(s.layouts).map(id => (
-              <button key={id}
-                onClick={() => { if (!s.edit && editId !== id) void store.useLayout(s.date, id); }}
-                style={{ border: 0, borderRadius: 6, padding: '7px 10px', fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', cursor: 'pointer', ...seg(editId === id) }}>{s.layouts[id].name}</button>
-            ))}
-          </div>
-        </div>
-        <button onClick={toggleEdit}
-          style={{ marginLeft: 'auto', border: `1px solid ${C.ink}`, borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', cursor: 'pointer', background: s.edit ? C.ink : 'transparent', color: s.edit ? '#FFFFFF' : C.ink }}>
-          {s.edit ? 'ปิดการแก้ไข' : 'แก้ไขผังโต๊ะ'}
-        </button></>}
+  const floorTabs = (
+    <div style={{ display: 'flex', flexDirection: side ? 'column' : 'row', gap: 2, background: C.seg, padding: 3, borderRadius: 8, alignSelf: side ? 'stretch' : 'auto' }}>
+      {[1, 2].map(k => (
+        <button key={k} onClick={() => store.setState({ floor: k, selT: null })}
+          style={{ border: 0, borderRadius: 6, padding: side ? '9px 12px' : '7px 12px', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', cursor: 'pointer', ...seg(s.floor === k), display: 'flex', gap: 8, alignItems: 'baseline', justifyContent: 'space-between' }}>
+          ชั้น {k}<span style={{ fontSize: 11, opacity: 0.75 }}>ว่าง {floorFree(k)} / {floorAll(k)}</span>
+        </button>
+      ))}
+    </div>
+  );
+  const layoutPick = !isLive && (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: C.muted, flexWrap: 'wrap' }}>
+      <span style={{ whiteSpace: 'nowrap' }}>ผังโต๊ะ</span>
+      <div style={{ display: 'flex', gap: 2, background: C.seg, padding: 3, borderRadius: 8, flexWrap: 'wrap' }}>
+        {Object.keys(s.layouts).map(id => (
+          <button key={id}
+            onClick={() => { if (!s.edit && editId !== id) void store.useLayout(s.date, id); }}
+            style={{ border: 0, borderRadius: 6, padding: '7px 10px', fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', cursor: 'pointer', ...seg(editId === id) }}>{s.layouts[id].name}</button>
+        ))}
       </div>
+    </div>
+  );
+  const editBtn = !isLive && (
+    <button onClick={toggleEdit}
+      style={{ marginLeft: side ? 0 : 'auto', border: `1px solid ${C.ink}`, borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', cursor: 'pointer', background: s.edit ? C.ink : 'transparent', color: s.edit ? '#FFFFFF' : C.ink }}>
+      {s.edit ? 'ปิดการแก้ไข' : 'แก้ไขผังโต๊ะ'}
+    </button>
+  );
+  const card = { background: '#FFFFFF', border: `1px solid ${C.line3}`, borderRadius: 12, padding: 12 } as const;
+  const slider = <input type="range" min={TIME_MIN} max={TIME_MAX} step={15} value={T} onChange={e => store.setState({ time: +e.target.value })} style={{ width: '100%', minWidth: 0 }} aria-label="แสดงเวลา" />;
+  const timeCtl = !isLive && (side
+    ? <div style={{ ...card, display: 'grid', gap: 8 }}>
+        <span style={{ fontSize: 12, color: C.muted }}>แสดงเวลา</span>
+        <span style={{ fontFamily: MONO, fontSize: 26, fontWeight: 500, lineHeight: 1 }}>{hm(T)}</span>
+        {slider}
+        <NowButton />
+      </div>
+    : <div style={{ ...card, padding: '8px 12px', display: 'flex', alignItems: 'center', gap: 12 }}>
+        <span style={{ fontSize: 12, color: C.muted, whiteSpace: 'nowrap' }}>แสดงเวลา</span>
+        <span style={{ fontFamily: MONO, fontSize: 20, fontWeight: 500 }}>{hm(T)}</span>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>{slider}</div>
+        <NowButton />
+      </div>);
+  const key = s.edit
+    ? <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.6 }}>โหมดแก้ไขผัง: ลากโต๊ะเพื่อย้าย · คลิกโต๊ะเพื่อแก้ชื่อและที่นั่งที่แผงด้านขวา</span>
+    : <FloorLegend column={side} />;
 
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 14 }}>
-        <div ref={fit.ref} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ position: 'relative', flex: 'none', width: fit.w, height: fit.h, visibility: fit.w ? 'visible' : 'hidden', background: '#F1F0EC', border: '1px solid #D6D3CC', borderRadius: 6, overflow: 'hidden', userSelect: 'none' }}>
+  const plan = (
+    <div ref={fit.ref} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div style={{ position: 'relative', flex: 'none', width: fit.w, height: fit.h, visibility: fit.w ? 'visible' : 'hidden', background: '#F1F0EC', border: '1px solid #D6D3CC', borderRadius: 6, overflow: 'hidden', userSelect: 'none' }}>
           {doorHidden && <span style={{ position: 'absolute', zIndex: 2, bottom: 0, left: `${(door!.l + door!.w / 2 - view.x) / view.w * 100}%`, transform: 'translateX(-50%)', background: '#FFFFFF', border: '1.5px dashed #8A877F', borderBottom: 0, borderRadius: '8px 8px 0 0', padding: '3px 14px', fontSize: px(11), fontWeight: 600, color: C.ink, whiteSpace: 'nowrap' }}>ทางเข้า ↓</span>}
           <div ref={el => { store.floorEl = el; }}
             style={{ position: 'absolute', left: -view.x / 100 * fullW, top: -view.y / 100 * fullH, width: fullW, height: fullH }}>
@@ -128,21 +177,22 @@ export default function FloorPlan({ live: isLive = false }: { live?: boolean }) 
           </div>
           </div>
         </div>
+  );
 
-        {!isLive && <div style={{ width: 188, flex: 'none', display: 'flex', flexDirection: 'column', gap: 12, overflow: 'auto' }}>
-          <div style={{ display: 'grid', gap: 8, background: '#FFFFFF', border: `1px solid ${C.line3}`, borderRadius: 12, padding: 12 }}>
-            <span style={{ fontSize: 12, color: C.muted }}>แสดงเวลา</span>
-            <span style={{ fontFamily: MONO, fontSize: 26, fontWeight: 500, lineHeight: 1 }}>{hm(T)}</span>
-            <input type="range" min={TIME_MIN} max={TIME_MAX} step={15} value={T} onChange={e => store.setState({ time: +e.target.value })} style={{ width: '100%' }} aria-label="แสดงเวลา" />
-            <NowButton />
+  return (
+    <div ref={box.ref} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: side ? 'row' : 'column', gap: GAP }}>
+      {!side && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {floorTabs}{layoutPick}{editBtn}
+        </div>
+      )}
+      {plan}
+      {side
+        ? <div style={{ width: sideW, flex: 'none', display: 'flex', flexDirection: 'column', gap: GAP, overflow: 'auto' }}>
+            {floorTabs}{layoutPick}{editBtn}{timeCtl}
+            <div style={card}>{key}</div>
           </div>
-          <div style={{ display: 'grid', gap: 10, background: '#FFFFFF', border: `1px solid ${C.line3}`, borderRadius: 12, padding: 12 }}>
-            {s.edit
-              ? <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.6 }}>โหมดแก้ไขผัง: ลากโต๊ะเพื่อย้าย · คลิกโต๊ะเพื่อแก้ชื่อและที่นั่งที่แผงด้านขวา</span>
-              : <><FloorLegend column at={hm(T)} /><span style={{ fontSize: 11, color: C.faint, lineHeight: 1.5 }}>คลิกโต๊ะเพื่อดูการจองทั้งหมดของโต๊ะนั้น และรับ Walk-in</span></>}
-          </div>
-        </div>}
-      </div>
-    </>
+        : <>{timeCtl}<div style={{ ...card, flex: 'none' }}>{key}</div></>}
+    </div>
   );
 }

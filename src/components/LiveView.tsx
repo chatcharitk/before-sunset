@@ -7,7 +7,6 @@ import { clock, fmtB, hm } from '../lib/time';
 import { live } from '../../shared/rules';
 import FloorPlan from './FloorPlan';
 import SidePanel from './SidePanel';
-import FloorLegend from './FloorLegend';
 
 /** Guests arriving within this many minutes are listed under "arriving soon". */
 const SOON_MIN = 120;
@@ -159,21 +158,12 @@ export default function LiveView() {
   const s = useApp();
   const w = useWidth();
   const [tab, setTab] = useState<'list' | 'floor'>('list');
-  const [key, setKey] = useState(false);
   const selected = !!(s.selB || s.selT);
   // Below 1400px the detail panel slides over, so the floor plan gets the whole centre.
   const wide = w >= 1400, phone = w < 760;
   const floor = (
     <main style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '12px 16px', gap: 10 }}>
       <FloorPlan live />
-      {!wide && (
-        <div style={{ flex: 'none', background: '#FFFFFF', border: `1px solid ${C.line}`, borderRadius: 12, padding: key ? '10px 12px' : 0 }}>
-          <button onClick={() => setKey(k => !k)} aria-expanded={key} style={{ width: '100%', minHeight: 40, display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: 0, background: 'transparent', padding: key ? '0 0 8px' : '0 12px', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: C.ink }}>
-            <span>ความหมายสีโต๊ะ</span><span style={{ color: C.muted }}>{key ? 'ซ่อน ▴' : 'แสดง ▾'}</span>
-          </button>
-          {key && <FloorLegend at={hm(s.time)} />}
-        </div>
-      )}
     </main>
   );
   const list = <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 16, borderRight: phone ? 0 : `1px solid ${C.line}`, background: C.bg }}><Worklist /></div>;
@@ -196,10 +186,7 @@ export default function LiveView() {
           {floor}
           {wide && (
             <aside style={{ borderLeft: `1px solid ${C.line}`, background: '#FFFFFF', overflow: 'auto', padding: 18, display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {selected ? <SidePanel /> : <>
-                <span style={{ fontSize: 13, color: C.muted, lineHeight: 1.7 }}>แตะรายการหรือโต๊ะเพื่อดูรายละเอียด รับชำระ ย้าย/รวมโต๊ะ หรือรับ Walk-in</span>
-                <div style={{ borderTop: `1px solid ${C.line}`, paddingTop: 14 }}><FloorLegend column at={hm(s.time)} /></div>
-              </>}
+              {selected ? <SidePanel /> : <span style={{ fontSize: 13, color: C.muted, lineHeight: 1.7 }}>แตะรายการหรือโต๊ะเพื่อดูรายละเอียด รับชำระ ย้าย/รวมโต๊ะ หรือรับ Walk-in</span>}
             </aside>
           )}
         </div>
