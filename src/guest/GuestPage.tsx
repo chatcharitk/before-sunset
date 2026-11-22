@@ -14,7 +14,7 @@ export default function GuestPage() {
         {online === null ? null : online ? <GuestFlow /> : (
           <div style={{ flex: 1, display: 'grid', alignContent: 'center', justifyItems: 'center', gap: 10, padding: 32, textAlign: 'center' }}>
             <span style={{ fontSize: 11, color: C.muted }}>ร้านอาหารริมน้ำ วิววัดอรุณ</span>
-            <span style={{ fontSize: 22, fontWeight: 700 }}>Eat Sight Story</span>
+            <span style={{ fontSize: 22, fontWeight: 700 }}>Before Sunset</span>
             <span style={{ fontSize: 16, fontWeight: 600, marginTop: 12 }}>ยังไม่เปิดรับจองออนไลน์</span>
             <span style={{ fontSize: 13, color: C.muted, lineHeight: 1.7 }}>กรุณาจองโต๊ะทาง LINE หรือโทรศัพท์<br />Online booking is not available yet — please contact us by LINE or phone.</span>
           </div>

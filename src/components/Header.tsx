@@ -13,7 +13,7 @@ export default function Header() {
   return (
     <header style={{ display: 'flex', alignItems: 'center', gap: '10px 20px', padding: '10px 16px', borderBottom: `1px solid ${C.line}`, background: isLive ? C.ink : '#FFFFFF', color: isLive ? '#FFFFFF' : C.ink, flexWrap: 'wrap' }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, whiteSpace: 'nowrap' }}>
-        <span style={{ fontWeight: 700, fontSize: 18 }}>Eat Sight Story</span>
+        <span style={{ fontWeight: 700, fontSize: 18 }}>Before Sunset</span>
         {!isLive && <span style={{ fontSize: 12, color: C.muted }}>ระบบจัดการโต๊ะ</span>}
       </div>
       <div role="tablist" aria-label="โหมด" style={{ display: 'flex', gap: 2, background: isLive ? 'rgba(255,255,255,.14)' : C.seg, padding: 3, borderRadius: 10 }}>

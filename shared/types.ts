@@ -4,8 +4,8 @@ export type Status = 'pending' | 'confirmed' | 'seated' | 'done' | 'cancelled' |
 export type Screen = 'timeline' | 'floor' | 'form' | 'payments' | 'history' | 'settings';
 /** Planning: days ahead, admin work. Live: today at the host stand. */
 export type Mode = 'plan' | 'live';
-/** Riverside or the rest of the restaurant; decides the Minimum Spending. */
-export type Zone = 'river' | 'inside';
+/** Bookable area. Guests choose an area; the system picks the table. */
+export type Zone = 'front' | 'back' | 'balcony' | 'room';
 
 /** Minimum Spending the guest has paid. */
 export interface Deposit { amt: number; method: string; at?: string }
@@ -44,8 +44,15 @@ export interface Table {
   shape: 'rect' | 'round';
   chairs: 'lr' | 'tb';
   rot: number;
-  /** Missing = derived from position (see tableZone). */
   zone?: Zone;
+  /** Fewest guests this table takes on its own (default 2; seats for one guest use 1). */
+  min?: number;
+  /** Most guests when squeezed (default = seats). */
+  max?: number;
+  /** Tables with the same row can be joined side by side, in left-to-right order. */
+  row?: string;
+  /** Preferred seat for guests coming alone. */
+  solo?: boolean;
 }
 
 /** Guests allowed in house at once. Floor limits are optional (missing or 0 = no floor limit). */
@@ -83,7 +90,7 @@ export interface GuestState {
   pax: number;
   date: string;
   time: number | null;
-  tables: string[];
+  zone: Zone | null;
   occasion: string;
   first: string;
   last: string;

@@ -66,11 +66,11 @@ export async function dayLayout(q: Db, date: string): Promise<{ tables: Table[];
   return { tables: rows[0]?.tables || [], capacity: rows[0]?.capacity || DEFAULT_CAPACITY };
 }
 
-/** Next ES-YYMMDD-NNN number for a date. Call inside a tx holding lockDate. */
+/** Next BS-YYMMDD-NNN number for a date. Call inside a tx holding lockDate. */
 export async function nextBookingNo(q: Db, date: string) {
   const [{ n }] = await q.query<{ n: number }>(
     `select coalesce(max(substring(id from 11)::int), 0) + 1 as n from bookings where date = $1`, [date]);
-  return `ES-${date.slice(2).replace(/-/g, '')}-${String(n).padStart(3, '0')}`;
+  return `BS-${date.slice(2).replace(/-/g, '')}-${String(n).padStart(3, '0')}`;
 }
 
 /** Fixed-window limiter; throws 429 when `key` exceeded `max` hits in `windowSec`. */

@@ -1,4 +1,4 @@
--- Eat Sight Story · booking database (Neon Postgres). Idempotent: safe to run repeatedly.
+-- Before Sunset · booking database (Neon Postgres). Idempotent: safe to run repeatedly.
 
 create table if not exists layouts (
   id          text primary key,
@@ -15,7 +15,7 @@ create table if not exists day_layouts (
 );
 
 create table if not exists bookings (
-  id           text primary key,                 -- ES-YYMMDD-NNN
+  id           text primary key,                 -- BS-YYMMDD-NNN
   date         date not null,
   name         text not null,
   pax          int  not null check (pax between 1 and 40),

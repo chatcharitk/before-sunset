@@ -31,8 +31,10 @@ export interface BookingPatch {
 
 export interface HistoryStats { total: number; guests: number; done: number; noshow: number; avg_dur: number | null; top_channel: string | null }
 export interface Slot { time: number; ok: boolean }
-export interface GuestTable { id: string; label: string; floor: number; x: number; y: number; seats: number; shape: 'rect' | 'round'; chairs: 'lr' | 'tb'; rot: number; zone: Zone; free: boolean }
-export interface GuestTables { tables: GuestTable[]; price: Record<Zone, number | null>; max: Record<Zone, number>; holiday: boolean }
+export interface GuestTable { id: string; label: string; floor: number; x: number; y: number; seats: number; shape: 'rect' | 'round'; chairs: 'lr' | 'tb'; rot: number; zone: Zone }
+/** One area for the guest: can the party sit there at that time (why not), and its Minimum Spending (0 = none). */
+export interface GuestArea { zone: Zone; ok: boolean; why: string | null; price: number | null }
+export interface GuestAreas { tables: GuestTable[]; areas: GuestArea[]; holiday: boolean }
 export interface NewBooking { date: string; name: string; pax: number; start: number; dur: number; channel: string; phone: string; note: string; email?: string; status?: 'pending' | 'confirmed' | 'seated'; tables?: string[]; minSpend?: number | null }
 
 export const api = {
@@ -58,6 +60,6 @@ export const api = {
 
   publicConfig: () => req<{ online: boolean }>('GET', 'public/config'),
   availability: (date: string, pax: number) => req<{ date: string; slots: Slot[] }>('GET', `public/availability?date=${date}&pax=${pax}`),
-  guestTables: (date: string, time: number, pax: number) => req<GuestTables>('GET', `public/tables?date=${date}&time=${time}&pax=${pax}`),
-  guestBook: (g: unknown) => req<{ no: string; date: string; time: number; pax: number; minSpend: number | null }>('POST', 'public/bookings', g),
+  guestAreas: (date: string, time: number, pax: number) => req<GuestAreas>('GET', `public/areas?date=${date}&time=${time}&pax=${pax}`),
+  guestBook: (g: unknown) => req<{ no: string; date: string; time: number; pax: number; minSpend: number | null; status: string }>('POST', 'public/bookings', g),
 };

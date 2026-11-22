@@ -59,7 +59,7 @@ export const guestBookingBody = z.object({
   date,
   time: z.number().int().refine(t => GUEST_SLOTS.includes(t), 'invalid time'),
   pax: z.number().int().min(1).max(GUEST_MAX_PAX),
-  tables: z.array(z.string().max(40)).min(1).max(4),
+  zone: z.enum(['front', 'back', 'balcony', 'room']),
   first: text(60).min(1),
   last: text(60),
   cc: z.string().regex(/^\+\d{1,4}$/),
@@ -84,7 +84,11 @@ export const tableSchema = z.object({
   shape: z.enum(['rect', 'round']),
   chairs: z.enum(['lr', 'tb']),
   rot: z.number().min(-360).max(360),
-  zone: z.enum(['river', 'inside']).optional(),
+  zone: z.enum(['front', 'back', 'balcony', 'room']).optional(),
+  min: z.number().int().min(1).max(16).optional(),
+  max: z.number().int().min(1).max(20).optional(),
+  row: z.string().trim().max(20).optional(),
+  solo: z.boolean().optional(),
 });
 /** Table ids unique; labels unique per floor. */
 const tableList = z.array(tableSchema).max(200).superRefine((ts, ctx) => {
@@ -110,7 +114,7 @@ export type StaffBookingBody = z.infer<typeof staffBookingBody>;
 const tier = z.object({ upTo: z.number().int().min(1).max(40), weekday: amount, holiday: amount });
 const tiers = z.array(tier).min(1).max(10).refine(ts => new Set(ts.map(t => t.upTo)).size === ts.length, 'จำนวนคนซ้ำกัน');
 export const settingsBody = z.object({
-  pricing: z.object({ river: tiers, inside: tiers }),
+  pricing: z.object({ front: tiers, back: tiers, balcony: tiers, room: tiers }),
   holidays: z.array(date).max(400),
   email: z.object({
     enabled: z.boolean(),

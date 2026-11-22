@@ -5,6 +5,6 @@ import GuestPage from './guest/GuestPage';
 import './styles.css';
 
 const isGuest = /^\/book\/?$/.test(location.pathname);
-if (isGuest) document.title = 'จองโต๊ะ · Eat Sight Story';
+if (isGuest) document.title = 'จองโต๊ะ · Before Sunset';
 
 createRoot(document.getElementById('root')!).render(<StrictMode>{isGuest ? <GuestPage /> : <App />}</StrictMode>);

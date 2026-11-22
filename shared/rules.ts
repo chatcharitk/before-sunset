@@ -1,8 +1,9 @@
 // Booking rules shared by the browser (instant feedback) and the API (authoritative checks).
 import type { Booking, Capacity, PriceTier, Settings, Status, Table, Zone } from './types.js';
+import { FLOORS } from './floor.js';
 
 /** Used for layouts that have no capacity set. */
-export const DEFAULT_CAPACITY: Capacity = { total: 80, floors: {} };
+export const DEFAULT_CAPACITY: Capacity = { total: 30, floors: {} };
 export const OPEN = 660; // 11:00
 export const CLOSE = 1380; // 23:00 (timeline end)
 /** Longest a booking can run: the whole service day. */
@@ -14,8 +15,8 @@ export const STEP = 15; // capacity is checked every 15 minutes
 export const BUFFER = 0;
 export const GUEST_DAYS = 90; // how far ahead guests can book online
 export const STAFF_DAYS = 365; // how far ahead staff can enter bookings
-/** Largest online party (Non-Riverside); Riverside allows fewer, see zoneMax. */
-export const GUEST_MAX_PAX = 8;
+/** Largest online party; each area may allow fewer, see zoneMax. Larger groups contact the restaurant on LINE. */
+export const GUEST_MAX_PAX = 4;
 /** Standard table time; staff can extend it. */
 export const STAY = 120;
 export const GUEST_LEAD_MIN = 30; // online bookings for today need this much notice
@@ -46,7 +47,7 @@ export const addDays = (s: string, n: number) => {
 };
 
 export const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-export const noFor = (date: string, i: number) => `ES-${date.slice(2).replace(/-/g, '')}-${String(i).padStart(3, '0')}`;
+export const noFor = (date: string, i: number) => `BS-${date.slice(2).replace(/-/g, '')}-${String(i).padStart(3, '0')}`;
 
 /** Bookings that occupy a table / count toward capacity. */
 export const isLive = (s: Status) => s === 'pending' || s === 'confirmed' || s === 'seated' || s === 'done';
@@ -78,7 +79,7 @@ type TableRef = Pick<Table, 'id' | 'floor' | 'label'>;
 /** Display name for a table id, e.g. "1-T8"; falls back to the id. */
 export function tableName(id: string, tables: TableRef[]) {
   const t = tables.find(x => x.id === id);
-  return t ? `${t.floor}-${t.label}` : id;
+  return t ? (FLOORS.length > 1 ? `${t.floor}-${t.label}` : t.label) : id;
 }
 export const tableNames = (ids: string[], tables: TableRef[], sep = '+') => ids.map(id => tableName(id, tables)).join(sep);
 
@@ -116,36 +117,51 @@ export function checkBooking(b: Slot & { name?: string }, day: (Slot & { name: s
   return null;
 }
 
-// ---------- zones and Minimum Spending ----------
+// ---------- areas and Minimum Spending ----------
 
-/** A table's zone; tables without one are Riverside when they sit outside the glass line (floor 1) or on the balcony (floor 2). */
-export const tableZone = (t: Pick<Table, 'zone' | 'floor' | 'y'>): Zone => t.zone ?? ((t.floor === 1 ? t.y < 24.4 : t.y < 15.8) ? 'river' : 'inside');
-export const ZONE_NAME: Record<Zone, string> = { river: 'Riverside', inside: 'Non-Riverside' };
+export const ZONES: Zone[] = ['front', 'back', 'balcony', 'room'];
+/** Colour that marks each area on the plans. */
+export const ZONE_COLOR: Record<Zone, string> = { front: '#2E7D7A', back: '#3F6E9E', balcony: '#B5793A', room: '#7A5BA6' };
+export const ZONE_NAME: Record<Zone, string> = { front: 'Front Row', back: 'Back Row', balcony: 'Balcony', room: 'Balcony Room' };
+/** One line about each area for the guest page. */
+export const ZONE_INFO: Record<Zone, string> = {
+  front: 'River Room แถวหน้า ติดกระจก วิววัดอรุณเต็มตา · โต๊ะกลม 2–3 ท่าน',
+  back: 'River Room แถวหลัง ที่นั่งเดี่ยวยกระดับ หันหน้าสู่แม่น้ำ · มาคนเดียวได้',
+  balcony: 'ระเบียงเปิดโล่ง รับลมริมน้ำ · โต๊ะกลม 2 ท่าน',
+  room: 'ห้องด้านใน ที่นั่งเคาน์เตอร์ (มาคนเดียวได้) และโต๊ะ 3–4 ท่าน',
+};
+/** A table's area; tables without one count as Balcony Room. */
+export const tableZone = (t: Pick<Table, 'zone'>): Zone => t.zone ?? 'room';
 
+/** Amount 0 = no Minimum Spending: the booking is confirmed straight away. */
 export const DEFAULT_SETTINGS: Settings = {
   pricing: {
-    river: [{ upTo: 2, weekday: 1500, holiday: 2500 }, { upTo: 4, weekday: 2500, holiday: 3500 }, { upTo: 6, weekday: 3500, holiday: 4500 }],
-    inside: [{ upTo: 4, weekday: 2000, holiday: 2000 }, { upTo: 6, weekday: 3000, holiday: 3000 }, { upTo: 8, weekday: 4000, holiday: 4000 }],
+    front: [{ upTo: 3, weekday: 0, holiday: 0 }],
+    back: [{ upTo: 4, weekday: 0, holiday: 0 }],
+    balcony: [{ upTo: 4, weekday: 0, holiday: 0 }],
+    room: [{ upTo: 4, weekday: 0, holiday: 0 }],
   },
   holidays: [],
-  email: { enabled: true, events: { created: true, confirmed: true, changed: true, cancelled: true, other: true }, toAdmin: true, toGuest: true, admins: ['Service@salaarun.com'] },
+  email: { enabled: false, events: { created: true, confirmed: true, changed: true, cancelled: true, other: true }, toAdmin: true, toGuest: true, admins: [] },
 };
 
 /** Settings with any missing parts filled from the defaults. */
 export function withDefaults(s: Partial<Settings> | null | undefined): Settings {
   const d = DEFAULT_SETTINGS;
+  const pricing = { ...d.pricing };
+  for (const z of ZONES) if (s?.pricing?.[z]?.length) pricing[z] = s.pricing[z];
   return {
-    pricing: { ...d.pricing, ...(s?.pricing || {}) },
+    pricing,
     holidays: s?.holidays || d.holidays,
     email: { ...d.email, ...(s?.email || {}), events: { ...d.email.events, ...(s?.email?.events || {}) } },
   };
 }
 
 const sortTiers = (t: PriceTier[]) => [...t].sort((a, b) => a.upTo - b.upTo);
-/** Largest party a zone takes online (above it: contact the restaurant). */
+/** Largest party an area takes online (above it: contact the restaurant). */
 export const zoneMax = (s: Settings, z: Zone) => Math.max(0, ...s.pricing[z].map(t => t.upTo));
 export const isHoliday = (s: Settings, date: string) => s.holidays.includes(date);
-/** Minimum Spending for a party in a zone on a date, or null when the party is too large for online booking. */
+/** Minimum Spending for a party in an area on a date (0 = none), or null when the party is too large for online booking. */
 export function minSpendFor(s: Settings, z: Zone, pax: number, date: string): number | null {
   const tier = sortTiers(s.pricing[z]).find(t => pax <= t.upTo);
   return tier ? (isHoliday(s, date) ? tier.holiday : tier.weekday) : null;
@@ -156,18 +172,42 @@ export function freeTables<T extends Pick<Table, 'id'>>(day: Slot[], tables: T[]
   return tables.filter(t => !findClash(day, t.id, start, start + dur, excl, BUFFER));
 }
 
+const tMin = (t: Table) => t.min ?? 2;
+const tMax = (t: Table) => t.max ?? t.seats;
+
+/** Every way to seat `pax` in an area: one table, or neighbouring tables in the same row (no table left unused). */
+function seatings(area: Table[], pax: number): Table[][] {
+  const out: Table[][] = [];
+  for (const t of area) if (pax >= tMin(t) && pax <= tMax(t)) out.push([t]);
+  const rows = new Map<string, Table[]>();
+  for (const t of area) if (t.row) rows.set(t.row, [...(rows.get(t.row) || []), t]);
+  for (const row of rows.values()) {
+    row.sort((a, b) => a.x - b.x || a.y - b.y);
+    for (let i = 0; i < row.length; i++) for (let j = i + 2; j <= row.length; j++) {
+      const run = row.slice(i, j), cap = run.reduce((a, t) => a + tMax(t), 0), less = cap - Math.min(...run.map(tMax));
+      if (pax <= cap && pax > less) out.push(run);
+    }
+  }
+  return out;
+}
+
+/** Can an area ever seat this party (ignoring other bookings)? */
+export const zoneFits = (tables: Table[], z: Zone, pax: number) => seatings(tables.filter(t => tableZone(t) === z), pax).length > 0;
+
 /**
- * Checks a guest's table choice: all tables free, on one floor and in one zone, enough chairs, party within the zone limit.
- * Returns a Thai error or the zone.
+ * Picks the tables for a guest who chose an area: the closest fit, preferring one table over joined ones,
+ * putting guests alone on the solo seats first and keeping those seats free for them otherwise.
+ * Returns null when nothing in the area is free.
  */
-export function checkTableChoice(ids: string[], pax: number, all: Table[], day: Slot[], start: number, dur: number, s: Settings): { error: string } | { zone: Zone } {
-  const ts = ids.map(id => all.find(t => t.id === id));
-  if (!ts.length || ts.some(t => !t)) return { error: 'ไม่พบโต๊ะที่เลือก กรุณาเลือกใหม่' };
-  const list = ts as Table[];
-  const zone = tableZone(list[0]);
-  if (list.some(t => tableZone(t) !== zone || t.floor !== list[0].floor)) return { error: 'กรุณาเลือกโต๊ะในโซนและชั้นเดียวกัน' };
-  if (pax > zoneMax(s, zone)) return { error: `โซน ${ZONE_NAME[zone]} รับจองออนไลน์ได้ไม่เกิน ${zoneMax(s, zone)} ท่าน กรุณาติดต่อร้าน` };
-  if (list.reduce((a, t) => a + t.seats, 0) < pax) return { error: 'ที่นั่งของโต๊ะที่เลือกไม่พอ กรุณาเลือกเพิ่ม' };
-  if (freeTables(day, list, start, dur).length !== list.length) return { error: 'โต๊ะที่เลือกถูกจองแล้ว กรุณาเลือกโต๊ะอื่น' };
-  return { zone };
+export function allocate(z: Zone, pax: number, all: Table[], day: Slot[], start: number, dur: number): Table[] | null {
+  const free = new Set(freeTables(day, all, start, dur).map(t => t.id));
+  const area = all.filter(t => tableZone(t) === z);
+  const ok = seatings(area, pax).filter(run => run.every(t => free.has(t.id)));
+  if (!ok.length) return null;
+  const score = (run: Table[]) => {
+    const waste = run.reduce((a, t) => a + t.seats, 0) - pax;
+    const solo = run.filter(t => t.solo).length;
+    return Math.abs(waste) * 10 + (run.length - 1) * 3 + (pax === 1 ? (solo ? 0 : 5) : solo * 2);
+  };
+  return ok.sort((a, b) => score(a) - score(b) || a[0].label.localeCompare(b[0].label, undefined, { numeric: true }))[0];
 }

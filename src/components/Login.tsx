@@ -21,7 +21,7 @@ export default function Login() {
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, background: C.bg }}>
       <form onSubmit={submit} style={{ width: '100%', maxWidth: 360, display: 'grid', gap: 18, background: '#FFFFFF', border: `1px solid ${C.line}`, borderRadius: 18, padding: 30 }}>
         <div style={{ display: 'grid', gap: 4 }}>
-          <span style={{ fontWeight: 700, fontSize: 22 }}>Eat Sight Story</span>
+          <span style={{ fontWeight: 700, fontSize: 22 }}>Before Sunset</span>
           <span style={{ fontSize: 13, color: C.muted }}>ระบบจัดการโต๊ะ · สำหรับพนักงาน</span>
         </div>
         <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 500, color: C.muted }}>

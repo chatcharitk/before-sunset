@@ -2,8 +2,8 @@ import { useState, type CSSProperties } from 'react';
 import type { AppState, Booking, Capacity, Channel, Table } from '../types';
 import { store, useApp } from '../store';
 import { C, CH, MONO } from '../lib/constants';
-import { RD, mk } from '../lib/floor';
-import { CLOSE, OPEN, STAY, ZONE_NAME, findClash, live, tableZone } from '../../shared/rules';
+import { FLOORS, RD, mk } from '../lib/floor';
+import { CLOSE, DEFAULT_CAPACITY, OPEN, STAY, ZONES, ZONE_NAME, findClash, live, tableZone } from '../../shared/rules';
 import { STATUS } from '../lib/status';
 import { clock, fmtB, fmtD, fmtDur, hm } from '../lib/time';
 
@@ -33,7 +33,7 @@ function TableDetail({ s, t }: { s: AppState; t: Table }) {
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
         <div style={{ display: 'grid', gap: 4 }}>
-          <span style={{ fontSize: 12, color: C.muted }}>ชั้น {t.floor} · {ZONE_NAME[tableZone(t)]} · {t.seats} ที่นั่ง</span>
+          <span style={{ fontSize: 12, color: C.muted }}>{FLOORS.length > 1 ? `ชั้น ${t.floor} · ` : ''}{ZONE_NAME[tableZone(t)]} · {t.seats} ที่นั่ง</span>
           <span style={{ fontFamily: MONO, fontWeight: 600, fontSize: 24 }}>โต๊ะ {t.label}</span>
         </div>
         <button onClick={() => store.setState({ selT: null })} aria-label="ปิด" style={{ flex: 'none', border: 0, background: C.seg, borderRadius: 6, width: 28, height: 28, cursor: 'pointer', fontSize: 13 }}>✕</button>
@@ -268,12 +268,12 @@ function MergeTables({ b }: { b: Booking }) {
               return (
                 <button key={t.id} onClick={() => toggle(t.id)} aria-pressed={on}
                   style={{ border: `1px solid ${on ? C.ink : C.line2}`, background: on ? C.ink : '#FFFFFF', color: on ? '#FFFFFF' : C.ink, borderRadius: 8, padding: '6px 9px', fontSize: 12, fontFamily: MONO, cursor: 'pointer' }}>
-                  {t.floor}-{t.label} · {t.seats}
+                  {FLOORS.length > 1 ? `${t.floor}-` : ''}{t.label} · {t.seats}
                 </button>
               );
             })}
           </div>
-          <span style={{ fontSize: 11, color: C.faint, lineHeight: 1.5 }}>แสดงโต๊ะว่างในชั้นเดียวกัน เรียงจากใกล้ที่สุด · กลุ่มเกิน 6 คน (ริมน้ำ) / 8 คน ให้ Admin จัดโต๊ะ</span>
+          <span style={{ fontSize: 11, color: C.faint, lineHeight: 1.5 }}>แสดงโต๊ะว่าง เรียงจากใกล้ที่สุด · กลุ่มเกิน 4 คนให้ Admin จัดโต๊ะ</span>
         </>
       )}
     </div>
@@ -370,7 +370,7 @@ const badLabels = (ts: Table[]) => {
 function LayoutEditor({ s }: { s: AppState }) {
   const editId = store.layoutId(s.date);
   const tables = store.tablesFor(s.date);
-  const cap: Capacity = s.draftCap || { total: 80, floors: {} };
+  const cap: Capacity = s.draftCap || DEFAULT_CAPACITY;
   const selT = s.draft ? s.draft.find(t => t.id === s.selT) : undefined;
   const uses = Object.values(s.dayLayout).filter(v => v === editId).length;
   const layoutUses = editId === 'daily' ? 'ทุกวันที่ไม่ได้กำหนดผังพิเศษ' : ` ${uses} วัน`;
@@ -423,7 +423,7 @@ function LayoutEditor({ s }: { s: AppState }) {
           <span>ทั้งร้าน</span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><NumInput value={cap.total} empty={0} onChange={n => setCap({ ...cap, total: n })} />คน</span>
         </div>
-        {[1, 2].map(f => (
+        {FLOORS.length > 1 && FLOORS.map(f => (
           <div key={f} style={row}>
             <span>ชั้น {f} <span style={{ fontSize: 11, color: C.faint }}>({floorSeats(f)} ที่นั่ง)</span></span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -432,11 +432,11 @@ function LayoutEditor({ s }: { s: AppState }) {
           </div>
         ))}
         {!capOk && <span style={{ fontSize: 12, color: C.danger }}>กรุณาใส่จำนวนลูกค้าสูงสุดของทั้งร้าน</span>}
-        <span style={{ fontSize: 11, color: C.faint, lineHeight: 1.5 }}>เว้นว่างชั้นที่ไม่ต้องการจำกัด · ตรวจเพดานชั้นเมื่อจัดโต๊ะ (นับตามชั้นของโต๊ะแรก)</span>
+        {FLOORS.length > 1 && <span style={{ fontSize: 11, color: C.faint, lineHeight: 1.5 }}>เว้นว่างชั้นที่ไม่ต้องการจำกัด · ตรวจเพดานชั้นเมื่อจัดโต๊ะ (นับตามชั้นของโต๊ะแรก)</span>}
       </div>
 
       <div style={{ display: 'grid', gap: 8 }}>
-        <span style={h}>เพิ่มโต๊ะในชั้นนี้</span>
+        <span style={h}>{FLOORS.length > 1 ? 'เพิ่มโต๊ะในชั้นนี้' : 'เพิ่มโต๊ะ'}</span>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
           {([['2', '+ 2 ที่'], ['4', '+ 4 ที่'], ['round', '+ โต๊ะกลม']] as const).map(([key, l]) => (
             <button key={key} onClick={() => addTable(key)} style={{ border: `1px solid ${C.ink}`, borderRadius: 8, padding: '8px 2px', fontSize: 12, cursor: 'pointer', background: 'transparent', color: C.ink }}>{l}</button>
@@ -451,7 +451,7 @@ function LayoutEditor({ s }: { s: AppState }) {
           <label style={lbl}>ชื่อโต๊ะ
             <input value={selT.label} onChange={e => store.updDraft(selT.id, { label: e.target.value.slice(0, 12) })} maxLength={12} style={{ ...field, fontFamily: MONO, borderColor: bad.has(selT.id) ? C.danger : C.line2 }} />
           </label>
-          {bad.has(selT.id) && <span style={{ fontSize: 12, color: C.danger, marginTop: -6 }}>{selT.label.trim() ? `มีโต๊ะชื่อ ${selT.label.trim()} ในชั้น ${selT.floor} แล้ว` : 'กรุณาตั้งชื่อโต๊ะ'}</span>}
+          {bad.has(selT.id) && <span style={{ fontSize: 12, color: C.danger, marginTop: -6 }}>{selT.label.trim() ? `มีโต๊ะชื่อ ${selT.label.trim()} แล้ว` : 'กรุณาตั้งชื่อโต๊ะ'}</span>}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontSize: 13 }}>ที่นั่ง</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -461,9 +461,9 @@ function LayoutEditor({ s }: { s: AppState }) {
             </div>
           </div>
           <div style={{ display: 'grid', gap: 6 }}>
-            <span style={{ fontSize: 13 }}>โซน (ใช้คิดยอดใช้จ่ายขั้นต่ำ)</span>
+            <span style={{ fontSize: 13 }}>โซน (ลูกค้าเลือกจองตามโซน)</span>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, background: C.seg, padding: 3, borderRadius: 8 }}>
-              {(['river', 'inside'] as const).map(z => {
+              {ZONES.map(z => {
                 const a = tableZone(selT) === z;
                 return <button key={z} onClick={() => store.updDraft(selT.id, { zone: z })} style={{ border: 0, borderRadius: 6, padding: '7px 4px', fontSize: 12, cursor: 'pointer', background: a ? C.ink : 'transparent', color: a ? '#FFFFFF' : C.ink }}>{ZONE_NAME[z]}</button>;
               })}

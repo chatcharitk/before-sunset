@@ -3,8 +3,8 @@ import type { Booking, Table } from '../types';
 import { TIME_MAX, TIME_MIN, store, useApp } from '../store';
 import NowButton from './NowButton';
 import { C, MONO, seg } from '../lib/constants';
-import { FULL_VIEW, PLAN_RATIO, RS, chairSpots, planRooms, planView, tableSize, viewRatio } from '../lib/floor';
-import { live, tableZone } from '../../shared/rules';
+import { FLOORS, FULL_VIEW, PLAN_RATIO, RS, chairSpots, planRooms, planView, tableSize, viewRatio } from '../lib/floor';
+import { ZONE_COLOR, ZONE_NAME, live, tableZone } from '../../shared/rules';
 import { clock, hm } from '../lib/time';
 import { FLOOR_KEY, LATER, SOON, STATUS } from '../lib/status';
 import FloorLegend from './FloorLegend';
@@ -79,7 +79,8 @@ export default function FloorPlan({ live: isLive = false }: { live?: boolean }) 
   const box = useBox();
   const sideW = isLive ? 170 : 188;
   const sideFit = Math.min(box.w - sideW - GAP, box.h * ratio);
-  const stackFit = Math.min(box.w, (box.h - 44 - keyRowsH(box.w) - (isLive ? 0 : 52) - GAP * (isLive ? 2 : 3)) * ratio);
+  const topRow = FLOORS.length > 1 || !isLive;
+  const stackFit = Math.min(box.w, (box.h - (topRow ? 44 : 0) - keyRowsH(box.w) - (isLive ? 0 : 52) - GAP * (isLive ? 2 : 3)) * ratio);
   const side = sideFit >= stackFit;
   const fit = useFit(ratio);
   const fullW = fit.w * 100 / view.w, fullH = fullW / PLAN_RATIO;
@@ -89,9 +90,9 @@ export default function FloorPlan({ live: isLive = false }: { live?: boolean }) 
   /** Font size scaled with the plan (gentler than the plan itself so labels stay readable), never below 9px. */
   const px = (n: number) => Math.max(9, +(n * Math.min(1.2, k ** 0.6)).toFixed(1));
 
-  const floorTabs = (
+  const floorTabs = FLOORS.length > 1 && (
     <div style={{ display: 'flex', flexDirection: side ? 'column' : 'row', gap: 2, background: C.seg, padding: 3, borderRadius: 8, alignSelf: side ? 'stretch' : 'auto' }}>
-      {[1, 2].map(k => (
+      {FLOORS.map(k => (
         <button key={k} onClick={() => store.setState({ floor: k, selT: null })}
           style={{ border: 0, borderRadius: 6, padding: side ? '9px 12px' : '7px 12px', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', cursor: 'pointer', ...seg(s.floor === k), display: 'flex', gap: 8, alignItems: 'baseline', justifyContent: 'space-between' }}>
           ชั้น {k}<span style={{ fontSize: 11, opacity: 0.75 }}>ว่าง {floorFree(k)} / {floorAll(k)}</span>
@@ -156,7 +157,7 @@ export default function FloorPlan({ live: isLive = false }: { live?: boolean }) 
               const soon = !!nx && nx.start <= T + 90, later = !!nx && !soon;
               const bg = st ? st.fill : later ? LATER.fill : '#FFFFFF', color = st ? st.ink : C.ink;
               const sel = (selB && store.eff(selB).includes(t.id)) || s.selT === t.id, over = s.dragOver === t.id;
-              const border = s.edit ? `1.5px dashed ${tableZone(t) === 'river' ? C.teal : '#8A877F'}` : !st ? (soon ? `2px solid ${SOON}` : later ? `1.5px solid ${LATER.border}` : `1.5px solid ${C.ink}`) : '1.5px solid transparent';
+              const border = s.edit ? `1.5px dashed ${ZONE_COLOR[tableZone(t)]}` : !st ? (soon ? `2px solid ${SOON}` : later ? `1.5px solid ${LATER.border}` : `1.5px solid ${C.ink}`) : '1.5px solid transparent';
               const ring = over ? `0 0 0 3px #FFFFFF, 0 0 0 5px ${C.teal}` : sel ? `0 0 0 3px #FFFFFF, 0 0 0 5px ${C.ink}` : st?.ring ? `0 0 0 2px ${st.ring}` : 'none';
               return (
                 <div key={t.id} {...store.dropTargetHandlers(t.id, !s.edit)} onPointerDown={e => store.startMove(t, e)}
@@ -168,7 +169,7 @@ export default function FloorPlan({ live: isLive = false }: { live?: boolean }) 
                   <div style={{ position: 'absolute', inset: 0, background: bg, border, borderRadius: t.shape === 'round' ? '50%' : 8 * k, boxShadow: ring, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'visible' }}>
                     <div style={{ transform: `rotate(${-t.rot}deg)`, display: 'flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.15, color, pointerEvents: 'none' }}>
                       <span style={{ fontFamily: MONO, fontSize: px(12), fontWeight: 600 }}>{t.label}</span>
-                      <span style={{ fontSize: px(11), fontWeight: 500, whiteSpace: 'nowrap', opacity: 0.9 }}>{s.edit ? (tableZone(t) === 'river' ? 'ริมน้ำ' : `${t.seats} ที่`) : b ? `${b.pax}/${t.seats}` : nx ? `→${hm(nx.start)}` : `${t.seats} ที่`}</span>
+                      <span style={{ fontSize: px(11), fontWeight: 500, whiteSpace: 'nowrap', opacity: 0.9 }}>{s.edit ? ZONE_NAME[tableZone(t)] : b ? `${b.pax}/${t.seats}` : nx ? `→${hm(nx.start)}` : `${t.seats} ที่`}</span>
                     </div>
                   </div>
                 </div>
@@ -181,7 +182,7 @@ export default function FloorPlan({ live: isLive = false }: { live?: boolean }) 
 
   return (
     <div ref={box.ref} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: side ? 'row' : 'column', gap: GAP }}>
-      {!side && (
+      {!side && topRow && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           {floorTabs}{layoutPick}{editBtn}
         </div>

@@ -3,7 +3,7 @@ import NowButton from './NowButton';
 import { store, useApp } from '../store';
 import { C, LABW, MONO, OPEN, PX } from '../lib/constants';
 import { capColor } from '../../shared/rules';
-import { live } from '../../shared/rules';
+import { ZONES, ZONE_NAME, live, tableZone } from '../../shared/rules';
 import { clock, hm } from '../lib/time';
 import { LEGEND, STATUS } from '../lib/status';
 import Legend from './Legend';
@@ -18,8 +18,9 @@ export default function Timeline() {
   // Row geometry is recorded so a dragged bar can find the row under the pointer.
   const tops: { id: string; top: number; h: number }[] = [];
   let y = 0;
-  const floors = [1, 2].map(f => {
-    const ft = tables.filter(t => t.floor === f);
+  // Rows grouped by area (Front Row, Back Row, …).
+  const floors = ZONES.map(f => {
+    const ft = tables.filter(t => tableZone(t) === f);
     y += 30;
     ft.forEach(t => { tops.push({ id: t.id, top: y, h: 34 }); y += 34; });
     return { f, ft };
@@ -61,7 +62,7 @@ export default function Timeline() {
             {floors.map(({ f, ft }) => (
               <Fragment key={f}>
                 <div style={{ height: 30, background: C.bg, borderBottom: `1px solid ${C.line}`, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ position: 'sticky', left: 0, padding: '0 10px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>ชั้น {f} · {ft.reduce((a, t) => a + t.seats, 0)} ที่นั่ง{cap.floors[f] ? ` · รับพร้อมกันสูงสุด ${cap.floors[f]} คน` : ''}</span>
+                  <span style={{ position: 'sticky', left: 0, padding: '0 10px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>{ZONE_NAME[f]} · {ft.reduce((a, t) => a + t.seats, 0)} ที่นั่ง</span>
                 </div>
                 {ft.map(t => (
                   <div key={t.id} {...store.dropTargetHandlers(t.id)}

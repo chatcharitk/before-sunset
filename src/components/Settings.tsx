@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { MailEvent, Settings as S, Zone } from '../types';
 import { store, useApp } from '../store';
 import { C, MONO } from '../lib/constants';
-import { DEFAULT_SETTINGS, ZONE_NAME } from '../../shared/rules';
+import { DEFAULT_SETTINGS, ZONES, ZONE_NAME } from '../../shared/rules';
 
 const card = { display: 'grid', gap: 12, background: '#FFFFFF', border: `1px solid ${C.line}`, borderRadius: 16, padding: 22 } as const;
 const num = { width: 90, border: `1px solid ${C.line2}`, borderRadius: 8, padding: '7px 8px', fontFamily: MONO, fontSize: 13 } as const;
@@ -26,7 +26,7 @@ export default function Settings() {
         <span style={{ fontWeight: 600, fontSize: 26 }}>ตั้งค่า</span>
         <div style={card}>
           <span style={{ fontWeight: 600 }}>ยอดใช้จ่ายขั้นต่ำ (Minimum Spending) · บาท</span>
-          {(['river', 'inside'] as const).map(z => (
+          {ZONES.map(z => (
             <div key={z} style={{ display: 'grid', gap: 6 }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>{ZONE_NAME[z]}</span>
               <div style={{ display: 'grid', gridTemplateColumns: '110px 110px 110px 40px', gap: 6, fontSize: 12, color: C.muted }}><span>ไม่เกิน (คน)</span><span>วันธรรมดา</span><span>วันหยุด/เทศกาล</span><span /></div>
@@ -42,7 +42,7 @@ export default function Settings() {
                 style={{ justifySelf: 'start', border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer' }}>+ เพิ่มขั้น</button>
             </div>
           ))}
-          <span style={{ fontSize: 11, color: C.faint }}>จำนวนคนสูงสุดของขั้นสุดท้าย = จำนวนที่รับจองออนไลน์ได้สูงสุดในโซนนั้น</span>
+          <span style={{ fontSize: 11, color: C.faint }}>จำนวนคนสูงสุดของขั้นสุดท้าย = จำนวนที่รับจองออนไลน์ได้สูงสุดในโซนนั้น · ยอด 0 = ไม่มียอดขั้นต่ำ (ยืนยันการจองทันที)</span>
         </div>
 
         <div style={card}>

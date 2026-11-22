@@ -133,7 +133,7 @@ export default function BookingForm() {
               <span style={{ color: C.danger, fontWeight: 500 }}>รอจัดโต๊ะ</span>
               {f.status === 'pending' && <span style={{ color: '#5B3F80', fontWeight: 500 }}>รอชำระ</span>}
             </div>
-            <span style={{ fontFamily: MONO, fontSize: 11, color: C.faint }}>ES-{f.date.slice(2).replace(/-/g, '')}-···</span>
+            <span style={{ fontFamily: MONO, fontSize: 11, color: C.faint }}>BS-{f.date.slice(2).replace(/-/g, '')}-···</span>
           </div>
           <button onClick={submit} style={{ border: 0, borderRadius: 10, padding: 14, fontSize: 14, fontWeight: 600, cursor: 'pointer', background: fReady && !s.busy ? C.accent : C.disabled, color: '#FFFFFF' }}>{s.busy ? 'กำลังบันทึก…' : 'เพิ่มการจอง'}</button>
         </div>

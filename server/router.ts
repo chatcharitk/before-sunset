@@ -1,8 +1,8 @@
 // All API routes. Deployed as one Vercel Function (api/index.ts) and mounted by Vite in dev.
-import type { Booking, Settings, Table, Zone } from '../shared/types.js';
+import type { Booking, Settings, Table } from '../shared/types.js';
 import {
-  BUFFER, GUEST_DAYS, GUEST_LEAD_MIN, GUEST_SLOTS, STAY, addDays, checkBooking, checkTableChoice, freeTables, isHoliday, live,
-  minSpendFor, peakIn, tableNames, tableZone, venueNow, zoneMax,
+  BUFFER, GUEST_DAYS, GUEST_LEAD_MIN, GUEST_SLOTS, STAY, ZONES, addDays, allocate, checkBooking, isHoliday, live,
+  minSpendFor, peakIn, tableNames, tableZone, venueNow, zoneFits, zoneMax,
 } from '../shared/rules.js';
 import { bookingPatch, dayLayoutBody, guestBookingBody, layoutUpdateBody, loginBody, newLayoutBody, settingsBody, staffBookingBody } from '../shared/schemas.js';
 import { checkPassword, clearCookie, isStaff, requireStaff, sessionCookie } from './auth.js';
@@ -17,11 +17,9 @@ const onlineBooking = () => process.env.ONLINE_BOOKING === 'on';
 const requireOnline = () => { if (!onlineBooking()) throw new HttpError(403, 'ยังไม่เปิดรับจองออนไลน์ กรุณาติดต่อร้าน'); };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Can some zone seat `pax` on one floor with tables free for [start, start + STAY)? */
+/** Can some area seat `pax` with tables free for [start, start + STAY)? */
 function seatable(day: Booking[], tables: Table[], start: number, pax: number, s: Settings) {
-  const free = freeTables(day, tables, start, STAY);
-  return (['river', 'inside'] as Zone[]).some(z => pax <= zoneMax(s, z) && [1, 2].some(f =>
-    free.filter(t => t.floor === f && tableZone(t) === z).reduce((a, t) => a + t.seats, 0) >= pax));
+  return ZONES.some(z => pax <= zoneMax(s, z) && allocate(z, pax, tables, day, start, STAY) != null);
 }
 
 /** Email for a saved booking, with table names from that day's layout. Never throws. */
@@ -56,17 +54,21 @@ const routes: [string, RegExp, Handler][] = [
     const slots = GUEST_SLOTS.map(t => ({ time: t, ok: !(date === today && t <= now + GUEST_LEAD_MIN) && peakIn(day, t, t + STAY) + pax <= capacity.total && seatable(day, tables, t, pax, s) }));
     return json({ date, slots });
   }],
-  // Floor plan for the guest: every table with its zone and whether it is free at that time (no other guests' details).
-  ['GET', /^public\/tables$/, async (_req, _p, url) => {
+  // Areas for the guest: the plan (tables without any booking details) and, per area, whether the party fits at that time.
+  ['GET', /^public\/areas$/, async (_req, _p, url) => {
     requireOnline();
     const date = url.searchParams.get('date') || '', time = Number(url.searchParams.get('time')), pax = Number(url.searchParams.get('pax'));
     if (!DATE.test(date) || !GUEST_SLOTS.includes(time) || !Number.isInteger(pax) || pax < 1) throw new HttpError(400, 'invalid date, time or pax');
     const [day, { tables }, s] = await Promise.all([dayBookings(db, date), dayLayout(db, date), getSettings(db)]);
-    const free = new Set(freeTables(day, tables, time, STAY).map(t => t.id));
+    const areas = ZONES.map(z => {
+      const max = zoneMax(s, z), price = minSpendFor(s, z, pax, date);
+      const why = pax > max ? `สูงสุด ${max} ท่าน` : !zoneFits(tables, z, pax) ? (pax === 1 ? 'ไม่รับจอง 1 ท่าน' : `ไม่มีโต๊ะสำหรับ ${pax} ท่าน`)
+        : allocate(z, pax, tables, day, time, STAY) == null ? 'เต็มแล้วในเวลานี้' : null;
+      return { zone: z, ok: !why, why, price: why ? null : price };
+    });
     return json({
-      tables: tables.map(t => ({ id: t.id, label: t.label, floor: t.floor, x: t.x, y: t.y, seats: t.seats, shape: t.shape, chairs: t.chairs, rot: t.rot, zone: tableZone(t), free: free.has(t.id) })),
-      price: { river: minSpendFor(s, 'river', pax, date), inside: minSpendFor(s, 'inside', pax, date) },
-      max: { river: zoneMax(s, 'river'), inside: zoneMax(s, 'inside') },
+      tables: tables.map(t => ({ id: t.id, label: t.label, floor: t.floor, x: t.x, y: t.y, seats: t.seats, shape: t.shape, chairs: t.chairs, rot: t.rot, zone: tableZone(t) })),
+      areas,
       holiday: isHoliday(s, date),
     });
   }],
@@ -83,19 +85,21 @@ const routes: [string, RegExp, Handler][] = [
       await lockDate(q, g.date);
       const [day, { capacity, tables }] = await Promise.all([dayBookings(q, g.date), dayLayout(q, g.date)]);
       if (peakIn(day, g.time, g.time + STAY) + g.pax > capacity.total) throw new HttpError(409, 'ขออภัย เวลานี้เต็มแล้ว กรุณาเลือกเวลาอื่น');
-      const choice = checkTableChoice(g.tables, g.pax, tables, day, g.time, STAY, s);
-      if ('error' in choice) throw new HttpError(409, choice.error);
-      const minSpend = minSpendFor(s, choice.zone, g.pax, g.date);
-      if (minSpend == null) throw new HttpError(409, 'กลุ่มขนาดนี้กรุณาติดต่อร้าน');
+      const minSpend = minSpendFor(s, g.zone, g.pax, g.date);
+      if (minSpend == null) throw new HttpError(409, 'กลุ่มขนาดนี้กรุณาติดต่อร้านทาง LINE');
+      const picked = allocate(g.zone, g.pax, tables, day, g.time, STAY);
+      if (!picked) throw new HttpError(409, 'ขออภัย โซนนี้เต็มแล้วในเวลานี้ กรุณาเลือกโซนหรือเวลาอื่น');
+      // No Minimum Spending: confirmed straight away. Otherwise reserved until the guest pays.
+      const status = minSpend > 0 ? 'pending' : 'confirmed';
       const no = await nextBookingNo(q, g.date);
       const [row] = await q.query<Booking>(
         `insert into bookings (id, date, name, pax, start_min, dur, channel, phone, email, contact_via, note, tables, status, min_spend, diets, spice)
-         values ($1,$2,$3,$4,$5,$6,'Online',$7,$8,$9,$10,$11,'pending',$12,$13,$14) returning ${BOOKING_COLS}`,
-        [no, g.date, `${g.first} ${g.last}`.trim(), g.pax, g.time, STAY, `${g.cc} ${g.phone}`, g.email, g.contact, note, g.tables, minSpend, g.diets, g.spice || null]);
+         values ($1,$2,$3,$4,$5,$6,'Online',$7,$8,$9,$10,$11,$12,$13,$14,$15) returning ${BOOKING_COLS}`,
+        [no, g.date, `${g.first} ${g.last}`.trim(), g.pax, g.time, STAY, `${g.cc} ${g.phone}`, g.email, g.contact, note, picked.map(t => t.id), status, minSpend || null, g.diets, g.spice || null]);
       return row;
     });
     await mail('created', b, s);
-    return json({ no: b.no, date: b.date, time: b.start, pax: b.pax, minSpend: b.minSpend }, 201);
+    return json({ no: b.no, date: b.date, time: b.start, pax: b.pax, minSpend: b.minSpend, status: b.status }, 201);
   }],
 
   // ---------- staff ----------

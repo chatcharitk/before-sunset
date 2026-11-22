@@ -1,6 +1,6 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "eat-sight-story", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--", "--port", "5174", "--strictPort"], "port": 5174 }
+    { "name": "before-sunset", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--", "--port", "5175", "--strictPort"], "port": 5175 }
   ]
 }
