@@ -21,10 +21,11 @@ const SEAT = (row: string, solo: boolean, chairs: Table['chairs']): Partial<Tabl
 export const DEFAULT_TABLES = (): Table[] => [
   mk('R1', 1, 54.2, 28.9, 3, { ...RD, zone: 'front' }), mk('R2', 1, 67.0, 28.9, 2, { ...RD, zone: 'front' }),
   mk('R3', 1, 78.5, 28.9, 3, { ...RD, zone: 'front' }), mk('R4', 1, 90.9, 28.9, 2, { ...RD, zone: 'front' }),
-  mk('S1', 1, 52.5, 47.2, 1, { zone: 'back', ...SEAT('S1-2', false, 'tb') }), mk('S2', 1, 59.9, 47.2, 1, { zone: 'back', ...SEAT('S1-2', false, 'tb') }),
-  ...[['S3', 73.9], ['S4', 80.1], ['S5', 86.2], ['S6', 92.4]].map(([l, x]) => mk(l as string, 1, x as number, 40.6, 1, { zone: 'back', ...SEAT('S3-6', true, 'tb') })),
-  mk('B1', 1, 14.8, 37.4, 2, { ...RD, zone: 'balcony', row: 'B-top' }), mk('B2', 1, 33.4, 37.4, 2, { ...RD, zone: 'balcony', row: 'B-top' }),
-  mk('B3', 1, 19.1, 48.5, 2, { ...RD, zone: 'balcony', row: 'B-bottom' }), mk('B4', 1, 38.7, 48.5, 2, { ...RD, zone: 'balcony', row: 'B-bottom' }),
+  mk('S1', 1, 52.5, 47.2, 1, { zone: 'back', ...SEAT('S', false, 'tb') }), mk('S2', 1, 59.9, 47.2, 1, { zone: 'back', ...SEAT('S', false, 'tb') }),
+  ...[['S3', 73.9], ['S4', 80.1], ['S5', 86.2], ['S6', 92.4]].map(([l, x]) => mk(l as string, 1, x as number, 40.6, 1, { zone: 'back', ...SEAT('S', true, 'tb') })),
+  // Balcony tables join round the 2×2 block: B1–B2 (top), B2–B4 (right), B4–B3 (bottom); all four seat 8.
+  mk('B1', 1, 14.8, 37.4, 2, { ...RD, zone: 'balcony', row: 'B', seq: 1 }), mk('B2', 1, 33.4, 37.4, 2, { ...RD, zone: 'balcony', row: 'B', seq: 2 }),
+  mk('B3', 1, 19.1, 48.5, 2, { ...RD, zone: 'balcony', row: 'B', seq: 4 }), mk('B4', 1, 38.7, 48.5, 2, { ...RD, zone: 'balcony', row: 'B', seq: 3 }),
   ...[['C1', 61.2], ['C2', 67.4], ['C3', 73.4]].map(([l, y]) => mk(l as string, 1, 40.7, y as number, 1, { zone: 'room', ...SEAT('C', true, 'lr') })),
   mk('C4', 1, 26.6, 68.2, 3, { zone: 'room', chairs: 'tb', max: 4 }),
 ];

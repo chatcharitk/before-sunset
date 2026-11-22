@@ -16,7 +16,7 @@ export const BUFFER = 0;
 export const GUEST_DAYS = 90; // how far ahead guests can book online
 export const STAFF_DAYS = 365; // how far ahead staff can enter bookings
 /** Largest online party; each area may allow fewer, see zoneMax. Larger groups contact the restaurant on LINE. */
-export const GUEST_MAX_PAX = 4;
+export const GUEST_MAX_PAX = 8;
 /** Standard table time; staff can extend it. */
 export const STAY = 120;
 export const GUEST_LEAD_MIN = 30; // online bookings for today need this much notice
@@ -137,8 +137,8 @@ export const tableZone = (t: Pick<Table, 'zone'>): Zone => t.zone ?? 'room';
 export const DEFAULT_SETTINGS: Settings = {
   pricing: {
     front: [{ upTo: 3, weekday: 0, holiday: 0 }],
-    back: [{ upTo: 4, weekday: 0, holiday: 0 }],
-    balcony: [{ upTo: 4, weekday: 0, holiday: 0 }],
+    back: [{ upTo: 6, weekday: 0, holiday: 0 }],
+    balcony: [{ upTo: 8, weekday: 0, holiday: 0 }],
     room: [{ upTo: 4, weekday: 0, holiday: 0 }],
   },
   holidays: [],
@@ -182,7 +182,7 @@ function seatings(area: Table[], pax: number): Table[][] {
   const rows = new Map<string, Table[]>();
   for (const t of area) if (t.row) rows.set(t.row, [...(rows.get(t.row) || []), t]);
   for (const row of rows.values()) {
-    row.sort((a, b) => a.x - b.x || a.y - b.y);
+    row.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || a.x - b.x || a.y - b.y);
     for (let i = 0; i < row.length; i++) for (let j = i + 2; j <= row.length; j++) {
       const run = row.slice(i, j), cap = run.reduce((a, t) => a + tMax(t), 0), less = cap - Math.min(...run.map(tMax));
       if (pax <= cap && pax > less) out.push(run);
@@ -207,7 +207,9 @@ export function allocate(z: Zone, pax: number, all: Table[], day: Slot[], start:
   const score = (run: Table[]) => {
     const waste = run.reduce((a, t) => a + t.seats, 0) - pax;
     const solo = run.filter(t => t.solo).length;
-    return Math.abs(waste) * 10 + (run.length - 1) * 3 + (pax === 1 ? (solo ? 0 : 5) : solo * 2);
+    // A step that moves both across and up/down jumps between two lines of seats: keep a group in one straight line when possible.
+    const bends = run.slice(1).filter((t, i) => Math.abs(t.x - run[i].x) > 1 && Math.abs(t.y - run[i].y) > 1).length;
+    return Math.abs(waste) * 10 + (run.length - 1) * 3 + (pax === 1 ? (solo ? 0 : 5) : solo * 2) + bends * 5;
   };
   return ok.sort((a, b) => score(a) - score(b) || a[0].label.localeCompare(b[0].label, undefined, { numeric: true }))[0];
 }

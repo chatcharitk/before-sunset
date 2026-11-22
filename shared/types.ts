@@ -51,6 +51,8 @@ export interface Table {
   max?: number;
   /** Tables with the same row can be joined side by side, in left-to-right order. */
   row?: string;
+  /** Order within the join group, when position alone doesn't say which tables touch (e.g. a 2×2 block). */
+  seq?: number;
   /** Preferred seat for guests coming alone. */
   solo?: boolean;
 }

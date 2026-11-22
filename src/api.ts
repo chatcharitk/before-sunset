@@ -69,7 +69,7 @@ export const api = {
   guestLogout: () => req<{ ok: true }>('POST', 'public/logout', {}),
   forgot: (email: string, lang: string) => req<{ ok: true }>('POST', 'public/forgot', { email, lang }),
   resetPw: (token: string, password: string) => req<{ ok: true }>('POST', 'public/reset', { token, password }),
-  availability: (date: string, pax: number) => req<{ date: string; slots: Slot[] }>('GET', `public/availability?date=${date}&pax=${pax}`),
+  availability: (date: string, pax: number) => req<{ date: string; slots: Slot[]; fits: boolean }>('GET', `public/availability?date=${date}&pax=${pax}`),
   guestAreas: (date: string, time: number, pax: number) => req<GuestAreas>('GET', `public/areas?date=${date}&time=${time}&pax=${pax}`),
   guestBook: (g: unknown) => req<{ no: string; date: string; time: number; pax: number; minSpend: number | null; status: string }>('POST', 'public/bookings', g),
 };

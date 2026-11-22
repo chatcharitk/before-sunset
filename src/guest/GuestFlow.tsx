@@ -122,6 +122,8 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
   const [g, setGState] = useState<GuestState>(() => blankG(me));
   const setG = <K extends keyof GuestState>(k: K, v: GuestState[K]) => setGState(x => ({ ...x, [k]: v }));
   const [slots, setSlots] = useState<Slot[] | null>(null);
+  /** False when no area can ever seat this many online (the guest is asked to contact the restaurant). */
+  const [fits, setFits] = useState(true);
   const [info, setInfo] = useState<GuestAreas | null>(null);
   /** Area the plan is zoomed to (can be a full one, just to look); `seq` re-centres on a repeat tap. */
   const [focus, setFocusS] = useState<{ z: Zone | null; seq: number }>({ z: null, seq: 0 });
@@ -137,7 +139,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
   useEffect(() => {
     let cancelled = false;
     setSlots(null);
-    api.availability(g.date, g.pax).then(r => { if (!cancelled) setSlots(r.slots); }).catch(() => { if (!cancelled) setSlots([]); });
+    api.availability(g.date, g.pax).then(r => { if (!cancelled) { setSlots(r.slots); setFits(r.fits !== false); } }).catch(() => { if (!cancelled) { setSlots([]); setFits(true); } });
     return () => { cancelled = true; };
   }, [g.date, g.pax]);
 
@@ -191,7 +193,13 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
   const confirmRows: [string, string][] = [[t.rowNo, g.no], [t.rowStatus, g.minSpend != null ? t.statusPending : t.statusOk], [t.rowDate, t.fmtD(g.date)],
     [t.rowTime, (g.time != null ? `${hm(g.time)}–${hm(g.time + STAY)}` : '') + ' · ' + t.hold], [t.rowPax, t.pax(g.pax)], [t.rowZone, zoneText], [t.rowName, fullName]];
   const back = g.step === 2 || g.step === 3;
-  const lineLink = VENUE.line ? <> · <a href={VENUE.line} target="_blank" rel="noopener noreferrer" style={{ color: C.ink }}>LINE</a></> : null;
+  /** Amber note asking the guest to contact the restaurant's admin (with the LINE button once the restaurant's link is set). */
+  const adminNote = (text: string) => (
+    <div role="status" style={{ display: 'grid', gap: 10, fontSize: 13, color: '#6B4A12', background: '#FBF0DC', border: '1px solid #EBD3A6', borderRadius: 12, padding: '12px 14px', lineHeight: 1.6 }}>
+      <span>{text}</span>
+      {VENUE.line && <a href={VENUE.line} target="_blank" rel="noopener noreferrer" style={{ ...outlineBtn, minHeight: 42, background: '#06C755', borderColor: '#06C755', color: '#FFFFFF', fontWeight: 600 }}>{t.contactAdmin}</a>}
+    </div>
+  );
 
   return (
     <>
@@ -239,11 +247,11 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                 <button onClick={() => setGState(x => ({ ...x, pax: Math.max(1, x.pax - 1), time: null }))} aria-label={t.less} style={round}>−</button>
                 <span style={{ fontWeight: 600, fontSize: 22, minWidth: 24, textAlign: 'center' }}>{g.pax}</span>
-                <button onClick={() => setGState(x => ({ ...x, pax: Math.min(GUEST_MAX_PAX, x.pax + 1), time: null }))} aria-label={t.more} style={round}>+</button>
+                <button onClick={() => setGState(x => ({ ...x, pax: Math.min(GUEST_MAX_PAX, x.pax + 1), time: null }))} disabled={g.pax >= GUEST_MAX_PAX} aria-label={t.more} style={{ ...round, opacity: g.pax >= GUEST_MAX_PAX ? 0.35 : 1, cursor: g.pax >= GUEST_MAX_PAX ? 'not-allowed' : 'pointer' }}>+</button>
               </div>
             </div>
             {g.pax === 1 && <span style={{ fontSize: 12, color: '#6B4A12', background: '#FBF0DC', borderRadius: 10, padding: '10px 12px', marginTop: -10, lineHeight: 1.6 }}>{t.soloNote}</span>}
-            {g.pax >= GUEST_MAX_PAX && <span style={{ fontSize: 12, color: C.muted, marginTop: -12, lineHeight: 1.6 }}>{t.maxNote(GUEST_MAX_PAX)}{lineLink}</span>}
+            {g.pax >= GUEST_MAX_PAX && <div style={{ marginTop: -10 }}>{adminNote(t.maxNote(GUEST_MAX_PAX))}</div>}
             <Section>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                 <span style={h}>{t.date}</span>
@@ -256,9 +264,9 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
             <Section>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                 <span style={h}>{t.time} · {t.fmtD(g.date)}</span>
-                <span style={{ fontSize: 12, color: C.muted }}>{!slots ? t.loading : avail ? t.slotsFree(avail) : g.date === clock.today ? t.closedToday : t.fullDay}</span>
+                <span style={{ fontSize: 12, color: C.muted }}>{!slots ? t.loading : !fits ? '' : avail ? t.slotsFree(avail) : g.date === clock.today ? t.closedToday : t.fullDay}</span>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 6 }}>
+              {slots && !fits ? adminNote(t.noFit(g.pax)) : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 6 }}>
                 {(slots || []).map(({ time: tm, ok }) => {
                   const c = chip(g.time === tm);
                   return (
@@ -266,7 +274,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                       style={{ minHeight: 44, border: `1px solid ${c.borderColor}`, borderRadius: 10, fontFamily: MONO, fontSize: 13, cursor: ok ? 'pointer' : 'not-allowed', background: c.background, color: c.color, opacity: ok ? 1 : 0.35, textDecoration: ok ? 'none' : 'line-through' }}>{hm(tm)}</button>
                   );
                 })}
-              </div>
+              </div>}
             </Section>
             <Section>
               <span style={h}>{t.occasion}</span>

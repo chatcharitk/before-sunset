@@ -51,10 +51,12 @@ const routes: [string, RegExp, Handler][] = [
     if (!DATE.test(date) || !Number.isInteger(pax) || pax < 1) throw new HttpError(400, 'invalid date or pax');
     const { today, now } = venueNow();
     const open = date >= today && date < addDays(today, GUEST_DAYS);
-    if (!open) return json({ date, slots: GUEST_SLOTS.map(t => ({ time: t, ok: false })) });
+    if (!open) return json({ date, slots: GUEST_SLOTS.map(t => ({ time: t, ok: false })), fits: true });
     const [day, { capacity, tables }, s] = await Promise.all([dayBookings(db, date), dayLayout(db, date), getSettings(db)]);
     const slots = GUEST_SLOTS.map(t => ({ time: t, ok: !(date === today && t <= now + GUEST_LEAD_MIN) && peakIn(day, t, t + STAY) + pax <= capacity.total && seatable(day, tables, t, pax, s) }));
-    return json({ date, slots });
+    // Can any area ever seat this party online? If not, the page asks the guest to contact the restaurant instead of showing "full".
+    const fits = ZONES.some(z => pax <= zoneMax(s, z) && zoneFits(tables, z, pax));
+    return json({ date, slots, fits });
   }],
   // Areas for the guest: the plan (tables without any booking details) and, per area, whether the party fits at that time.
   ['GET', /^public\/areas$/, async (_req, _p, url) => {

@@ -88,6 +88,7 @@ export const tableSchema = z.object({
   min: z.number().int().min(1).max(16).optional(),
   max: z.number().int().min(1).max(20).optional(),
   row: z.string().trim().max(20).optional(),
+  seq: z.number().int().min(0).max(99).optional(),
   solo: z.boolean().optional(),
 });
 /** Table ids unique; labels unique per floor. */
