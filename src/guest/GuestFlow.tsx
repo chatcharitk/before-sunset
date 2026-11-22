@@ -281,15 +281,8 @@ export default function GuestFlow() {
             </div>
             {!info ? <span style={{ fontSize: 13, color: C.muted }}>{t.loadingPlan}</span> : (
               <>
-                <VenueArt info={info} focus={focus.z} seq={focus.seq} picked={zone} onArea={pickArea} onWhole={() => setFocusS(f => ({ z: null, seq: f.seq }))}
-                  labels={{ whole: t.whole, zoomIn: t.zoomIn, zoomOut: t.zoomOut, zone: z => t.zoneName[z] }} />
-                {focus.z && (
-                  <button type="button" onClick={() => setPhotos(focus.z)}
-                    style={{ ...outlineBtn, marginTop: -10, gap: 8, fontWeight: 600, borderColor: ZONE_COLOR[focus.z], color: ZONE_COLOR[focus.z], background: ZONE_COLOR[focus.z] + '0F' }}>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3v13H4z" /><circle cx="12" cy="13" r="4" /></svg>
-                    {t.seeView} · {t.zoneName[focus.z]}
-                  </button>
-                )}
+                <VenueArt info={info} focus={focus.z} seq={focus.seq} picked={zone} onArea={pickArea} onWhole={() => setFocusS(f => ({ z: null, seq: f.seq }))} onPhotos={setPhotos}
+                  labels={{ whole: t.whole, zoomIn: t.zoomIn, zoomOut: t.zoomOut, photos: t.seeView, zone: z => t.zoneName[z] }} />
                 <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.5, marginTop: -10 }}>{t.planHint}<br />{t.assignHint}</span>
                 <div style={{ display: 'grid', gap: 8 }}>
                   {ZONES.map(z => {

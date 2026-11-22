@@ -22,7 +22,7 @@ const WALL: Pt[] = [[52, 463], [475, 463], [475, 345], [545, 345], [545, 338], [
 const LABELS: { x: number; y: number; text: string; z?: Zone; size?: number }[] = [
   { x: 840, y: 326, text: 'FRONT ROW', z: 'front' }, { x: 698, y: 534, text: 'RIVER ROOM' },
   { x: 970, y: 664, text: 'BACK ROW', z: 'back' }, { x: 678, y: 758, text: 'BACK ROW', z: 'back' },
-  { x: 300, y: 603, text: 'BALCONY', z: 'balcony' }, { x: 408, y: 781, text: 'BALCONY ROOM', z: 'room' },
+  { x: 300, y: 603, text: 'BALCONY', z: 'balcony' }, { x: 392, y: 781, text: 'BALCONY ROOM', z: 'room' },
 ];
 /** Part of the drawing shown when no area is chosen: river to just below the counter seats. */
 const BASE: Box = { x: 36, y: 118, w: 1103, h: 992 };
@@ -147,14 +147,16 @@ function useWidth() {
   return { ref, w };
 }
 
-/** How far the guest can move around: the whole drawing below the temple name. */
-const BOUNDS: Box = { x: 20, y: 110, w: 1130, h: 1200 };
+/** How far the guest can move around: the whole drawing below the temple name (roomy enough that every area view stays centred). */
+const BOUNDS: Box = { x: 0, y: 100, w: 1175, h: 1245 };
+/** Where the camera button sits for each area: just beside its name on the drawing. */
+const PHOTO_AT: Record<Zone, Pt> = { front: [992, 318], back: [1088, 656], balcony: [410, 596], room: [548, 773] };
 const MAX_ZOOM = 4;
 type P = { x: number; y: number };
 const mid = (ps: P[]): P => ({ x: ps.reduce((a, p) => a + p.x, 0) / ps.length, y: ps.reduce((a, p) => a + p.y, 0) / ps.length });
 const dist = (a: P, b: P) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export interface ArtLabels { whole: string; zoomIn: string; zoomOut: string; zone: (z: Zone) => string }
+export interface ArtLabels { whole: string; zoomIn: string; zoomOut: string; photos: string; zone: (z: Zone) => string }
 
 /**
  * The venue for the guest. Tapping anywhere in an area (its floor, a table or its name) picks that area and
@@ -162,8 +164,8 @@ export interface ArtLabels { whole: string; zoomIn: string; zoomOut: string; zon
  * While the whole venue shows, a vertical swipe still scrolls the page; once zoomed in, one finger moves the plan.
  * `seq` changes on every pick, so tapping the same area again re-centres on it.
  */
-export default function VenueArt({ info, focus, seq, picked, onArea, onWhole, labels }: {
-  info: GuestAreas; focus: Zone | null; seq: number; picked: Zone | null; onArea: (z: Zone) => void; onWhole: () => void; labels: ArtLabels;
+export default function VenueArt({ info, focus, seq, picked, onArea, onWhole, onPhotos, labels }: {
+  info: GuestAreas; focus: Zone | null; seq: number; picked: Zone | null; onArea: (z: Zone) => void; onWhole: () => void; onPhotos: (z: Zone) => void; labels: ArtLabels;
 }) {
   const { ref, w } = useWidth();
   const ratio = BASE.w / BASE.h;
@@ -180,7 +182,11 @@ export default function VenueArt({ info, focus, seq, picked, onArea, onWhole, la
   const [anim, setAnim] = useState(true);
   const viewRef = useRef(view);
   const setView = (v: Box, animate: boolean) => { viewRef.current = v; setAnim(animate); setViewS(v); };
-  useEffect(() => { setView(focus ? clamp(fitBox(bbox(AREA_SHAPES[focus]), ratio)) : BASE, true); }, [focus, seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setView(focus ? clamp(fitBox(bbox(AREA_SHAPES[focus]), ratio)) : BASE, true);
+    // Picking from the list below can leave the plan half scrolled away: bring all of it back into sight.
+    if (focus) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [focus, seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Gestures (pointer events cover touch, pen and mouse).
   const pts = useRef(new Map<number, P>());
@@ -289,6 +295,17 @@ export default function VenueArt({ info, focus, seq, picked, onArea, onWhole, la
         </svg>
       )}
       {focus && <span style={{ position: 'absolute', left: 8, top: 8, background: '#FFFFFF', border: `1px solid ${ZONE_COLOR[focus]}`, borderRadius: 14, padding: '3px 10px', fontSize: 11, fontWeight: 600, color: ZONE_COLOR[focus], pointerEvents: 'none' }}>{labels.zone(focus)}</span>}
+      {focus && w > 0 && (() => {
+        // Camera button pinned beside the chosen area's name; it glides with the plan.
+        const [px, py] = PHOTO_AT[focus], kk = w / view.w, c = ZONE_COLOR[focus];
+        const glide = anim ? 'left .5s cubic-bezier(.2,.7,.2,1), top .5s cubic-bezier(.2,.7,.2,1)' : 'none';
+        return (
+          <button type="button" aria-label={`${labels.photos} · ${labels.zone(focus)}`} title={labels.photos} onPointerDown={stop} onClick={() => onPhotos(focus)}
+            style={{ position: 'absolute', left: (px - view.x) * kk - 19, top: (py - view.y) * kk - 19, width: 38, height: 38, borderRadius: 19, border: `2px solid ${c}`, background: '#FFFFFF', color: c, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0, boxShadow: '0 2px 6px rgba(0,0,0,.18)', transition: glide }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3v13H4z" /><circle cx="12" cy="13" r="4" /></svg>
+          </button>
+        );
+      })()}
       <div onPointerDown={stop} style={{ position: 'absolute', right: 8, bottom: 8, display: 'flex', gap: 6 }}>
         {(zoomed || focus) && <button type="button" onClick={() => { onWhole(); setView(BASE, true); }} style={{ ...ctl, fontSize: 12, fontWeight: 600 }}>{labels.whole}</button>}
         <button type="button" aria-label={labels.zoomOut} onClick={() => zoomBy(1 / 1.6)} disabled={!zoomed} style={{ ...ctl, opacity: zoomed ? 1 : 0.4 }}>−</button>
