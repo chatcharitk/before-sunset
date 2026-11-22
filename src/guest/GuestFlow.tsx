@@ -10,7 +10,22 @@ import MonthCalendar from '../components/MonthCalendar';
 import VenueArt from './VenueArt';
 
 const OCCASIONS = ['ไม่มี', 'วันเกิด', 'ครบรอบ', 'ธุรกิจ', 'ดินเนอร์คู่รัก'];
-const CCS = ['+66', '+44', '+1', '+86', '+81', '+33', '+49', '+61'];
+/** Country calling codes for the picker: Thailand first, then neighbours and the most common visitors, then A–Z. */
+const COUNTRIES: [iso: string, name: string, code: string][] = [
+  ['TH', 'ไทย · Thailand', '+66'],
+  ['CN', 'China', '+86'], ['JP', 'Japan', '+81'], ['KR', 'South Korea', '+82'], ['SG', 'Singapore', '+65'], ['MY', 'Malaysia', '+60'],
+  ['HK', 'Hong Kong', '+852'], ['TW', 'Taiwan', '+886'], ['VN', 'Vietnam', '+84'], ['ID', 'Indonesia', '+62'], ['PH', 'Philippines', '+63'],
+  ['LA', 'Laos', '+856'], ['KH', 'Cambodia', '+855'], ['MM', 'Myanmar', '+95'], ['IN', 'India', '+91'],
+  ['US', 'United States', '+1'], ['GB', 'United Kingdom', '+44'], ['AU', 'Australia', '+61'],
+  ['AE', 'United Arab Emirates', '+971'], ['AT', 'Austria', '+43'], ['BE', 'Belgium', '+32'], ['BR', 'Brazil', '+55'], ['CA', 'Canada', '+1'],
+  ['CH', 'Switzerland', '+41'], ['CZ', 'Czechia', '+420'], ['DE', 'Germany', '+49'], ['DK', 'Denmark', '+45'], ['ES', 'Spain', '+34'],
+  ['FI', 'Finland', '+358'], ['FR', 'France', '+33'], ['GR', 'Greece', '+30'], ['IE', 'Ireland', '+353'], ['IL', 'Israel', '+972'],
+  ['IT', 'Italy', '+39'], ['MO', 'Macau', '+853'], ['MX', 'Mexico', '+52'], ['NL', 'Netherlands', '+31'], ['NO', 'Norway', '+47'],
+  ['NZ', 'New Zealand', '+64'], ['PL', 'Poland', '+48'], ['PT', 'Portugal', '+351'], ['QA', 'Qatar', '+974'], ['RU', 'Russia', '+7'],
+  ['SA', 'Saudi Arabia', '+966'], ['SE', 'Sweden', '+46'], ['TR', 'Türkiye', '+90'], ['ZA', 'South Africa', '+27'],
+];
+/** Flag emoji from a two-letter country code. */
+const flag = (iso: string) => String.fromCodePoint(...[...iso].map(c => 0x1f1e6 + c.charCodeAt(0) - 65));
 const CONTACTS = ['LINE', 'WhatsApp', 'Email', 'Facebook'];
 const STEPS: GuestState['step'][] = [1, 2, 3, 4];
 const STEP_NAMES = { 1: 'จำนวนและเวลา', 2: 'เลือกโซน', 3: 'ข้อมูลผู้จอง', 4: 'ส่งการจองแล้ว' } as const;
@@ -69,6 +84,8 @@ export default function GuestFlow() {
   const [focus, setFocus] = useState<Zone | null>(null);
   const [heroOk, setHeroOk] = useState(true);
   const [honeypot, setHoneypot] = useState('');
+  /** Country picked for the phone number (two share +1, so the code alone isn't enough). */
+  const [iso, setIso] = useState('TH');
 
   useEffect(() => {
     let cancelled = false;
@@ -110,7 +127,8 @@ export default function GuestFlow() {
     }
   };
 
-  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(g.email.trim());
+  // Email is optional; when typed it must look like an address.
+  const emailOk = !g.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(g.email.trim());
   const v3 = !!g.first.trim() && g.phone.replace(/\D/g, '').length >= 6 && emailOk && g.agree;
   let btn = { label: 'ถัดไป · เลือกโซน', on: g.time != null, act: () => { setFocus(null); setGState(x => ({ ...x, step: 2, zone: null, error: null })); } };
   if (g.step === 2) btn = { label: zone ? `ถัดไป · จอง ${ZONE_NAME[zone]}` : 'เลือกโซนที่ต้องการ', on: !!area?.ok, act: () => setGState(x => ({ ...x, step: 3, error: null })) };
@@ -241,18 +259,21 @@ export default function GuestFlow() {
             </div>
             <div style={{ display: 'grid', gap: 6 }}>
               <span style={{ fontSize: 13, fontWeight: 500 }}>เบอร์มือถือ</span>
-              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', overflowY: 'hidden', paddingBottom: 18 }}>
-                {CCS.map(c => {
-                  const k = chip(g.cc === c);
-                  return <button key={c} onClick={() => setG('cc', c)} style={{ flex: 'none', minHeight: 36, padding: '0 10px', borderRadius: 18, fontFamily: MONO, fontSize: 12, cursor: 'pointer', border: `1px solid ${k.borderColor}`, background: k.background, color: k.color }}>{c}</button>;
-                })}
-              </div>
               <div style={{ display: 'flex', gap: 6 }}>
-                <span style={{ flex: 'none', minHeight: 48, display: 'flex', alignItems: 'center', padding: '0 12px', border: `1px solid ${C.line2}`, borderRadius: 12, fontFamily: MONO, fontSize: 15, background: C.bg }}>{g.cc}</span>
-                <input value={g.phone} onChange={e => setG('phone', e.target.value.replace(/[^\d\s-]/g, '').slice(0, 20))} inputMode="tel" autoComplete="tel-national" placeholder="81 234 5678" style={{ ...input, fontFamily: MONO }} />
+                {/* The native picker (a scrolling wheel on phones) sits invisibly over a compact flag + code button. */}
+                <label style={{ position: 'relative', flex: 'none', minHeight: 48, display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px 0 12px', border: `1px solid ${C.line2}`, borderRadius: 12, background: C.bg, fontSize: 15, cursor: 'pointer' }}>
+                  <span style={{ fontSize: 20, lineHeight: 1 }}>{flag(iso)}</span>
+                  <span style={{ fontFamily: MONO }}>{g.cc}</span>
+                  <span style={{ fontSize: 10, color: C.muted }}>▼</span>
+                  <select value={iso} aria-label="รหัสประเทศ" onChange={e => { const c = COUNTRIES.find(x => x[0] === e.target.value)!; setIso(c[0]); setG('cc', c[2]); }}
+                    style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', height: '100%', cursor: 'pointer', fontSize: 16 }}>
+                    {COUNTRIES.map(([i, n, c]) => <option key={i} value={i}>{flag(i)} {n} ({c})</option>)}
+                  </select>
+                </label>
+                <input value={g.phone} onChange={e => setG('phone', e.target.value.replace(/[^\d\s-]/g, '').slice(0, 20))} inputMode="tel" autoComplete="tel-national" placeholder={iso === 'TH' ? '081 234 5678' : 'Phone number'} style={{ ...input, fontFamily: MONO }} />
               </div>
             </div>
-            <label style={lbl}>อีเมล · ใช้ส่งยืนยันการจอง
+            <label style={lbl}><span>อีเมล <span style={{ color: C.muted, fontWeight: 400 }}>(ไม่บังคับ) · ใส่ไว้เพื่อรับอีเมลยืนยัน</span></span>
               <input value={g.email} onChange={e => setG('email', e.target.value)} type="email" autoComplete="email" maxLength={120} style={{ ...input, borderColor: g.email && !emailOk ? C.danger : C.line2 }} />
             </label>
             {/* Honeypot for bots: hidden from people, must stay empty. */}

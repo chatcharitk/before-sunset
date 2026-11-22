@@ -95,7 +95,7 @@ const routes: [string, RegExp, Handler][] = [
       const [row] = await q.query<Booking>(
         `insert into bookings (id, date, name, pax, start_min, dur, channel, phone, email, contact_via, note, tables, status, min_spend, diets, spice)
          values ($1,$2,$3,$4,$5,$6,'Online',$7,$8,$9,$10,$11,$12,$13,$14,$15) returning ${BOOKING_COLS}`,
-        [no, g.date, `${g.first} ${g.last}`.trim(), g.pax, g.time, STAY, `${g.cc} ${g.phone}`, g.email, g.contact, note, picked.map(t => t.id), status, minSpend || null, g.diets, g.spice || null]);
+        [no, g.date, `${g.first} ${g.last}`.trim(), g.pax, g.time, STAY, `${g.cc} ${g.phone}`, g.email || null, g.contact, note, picked.map(t => t.id), status, minSpend || null, g.diets, g.spice || null]);
       return row;
     });
     await mail('created', b, s);

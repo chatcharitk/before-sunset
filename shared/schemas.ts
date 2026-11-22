@@ -64,7 +64,7 @@ export const guestBookingBody = z.object({
   last: text(60),
   cc: z.string().regex(/^\+\d{1,4}$/),
   phone: z.string().trim().regex(/^[\d\s-]{6,20}$/, 'invalid phone'),
-  email: z.string().trim().email().max(120),
+  email,
   contact: z.enum(['LINE', 'WhatsApp', 'Email', 'Facebook']),
   occasion: text(60),
   diets,
