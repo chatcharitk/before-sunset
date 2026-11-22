@@ -50,9 +50,14 @@ function html(b: Booking, tablesText: string, forAdmin: boolean) {
   </div>`;
 }
 
-async function send(to: string[], subject: string, body: string) {
+/** Sends an email through Resend. Returns false when email isn't set up or sending failed. */
+export async function sendMail(to: string[], subject: string, body: string): Promise<boolean> {
+  try { return await send(to, subject, body); } catch (e) { console.error('email failed', e); return false; }
+}
+
+async function send(to: string[], subject: string, body: string): Promise<boolean> {
   const key = process.env.RESEND_API_KEY, from = process.env.MAIL_FROM;
-  if (!key || !from || !to.length) return;
+  if (!key || !from || !to.length) return false;
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
@@ -60,6 +65,7 @@ async function send(to: string[], subject: string, body: string) {
     signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) console.error('email failed', res.status, await res.text().catch(() => ''));
+  return res.ok;
 }
 
 /** Sends the notification for `ev` to the admins and/or the guest, as the settings allow. Never throws. */
@@ -67,7 +73,7 @@ export async function notify(ev: MailEvent, b: Booking, s: Settings, tablesText 
   const e = s.email;
   if (!e.enabled || !e.events[ev]) return;
   const subject = `${SUBJECT[ev]} · ${b.no}`;
-  const jobs: Promise<void>[] = [];
+  const jobs: Promise<unknown>[] = [];
   if (e.toAdmin && e.admins.length) jobs.push(send(e.admins, `[Admin] ${subject} · ${b.name} ${b.pax} คน`, html(b, tablesText, true)));
   if (e.toGuest && b.email) jobs.push(send([b.email], subject, html(b, tablesText, false)));
   await Promise.all(jobs.map(j => j.catch(err => console.error('email error', err))));

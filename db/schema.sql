@@ -56,3 +56,28 @@ create table if not exists settings (
   value       jsonb not null,
   updated_at  timestamptz not null default now()
 );
+
+-- v4: guest accounts for the booking page (LINE login or email + password).
+create table if not exists guests (
+  id          text primary key,
+  email       text unique,                 -- lower case; null for LINE-only accounts
+  pass_hash   text,                        -- scrypt; null for LINE-only accounts
+  line_id     text unique,                 -- LINE user id (sub)
+  name        text not null default '',    -- display name from LINE or sign-up
+  picture     text,
+  first       text not null default '',    -- last details used on a booking, to prefill the next one
+  last        text not null default '',
+  cc          text not null default '+66',
+  phone       text not null default '',
+  created_at  timestamptz not null default now(),
+  last_login  timestamptz not null default now()
+);
+alter table bookings add column if not exists guest_id text references guests(id) on delete set null;
+
+-- One-time tokens (password reset). Only a hash of the token is stored.
+create table if not exists guest_tokens (
+  token_hash  text primary key,
+  guest_id    text not null references guests(id) on delete cascade,
+  kind        text not null,
+  expires     timestamptz not null
+);

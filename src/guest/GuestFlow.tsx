@@ -2,14 +2,15 @@
 // Wording comes from ./i18n (Thai, English, Chinese); stored values stay in Thai for the staff.
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type { GuestState, Zone } from '../types';
-import { api, type GuestAreas, type Slot } from '../api';
+import { api, type GuestAreas, type GuestMe, type Slot } from '../api';
 import { C, MONO, chip } from '../lib/constants';
 import { GUEST_DAYS, GUEST_LEAD_MIN, GUEST_MAX_PAX, GUEST_SLOTS, ONLINE_LAST, ONLINE_OPEN, STAY, ZONES, ZONE_COLOR } from '../../shared/rules';
 import { DIET_OPTIONS, SPICE_OPTIONS, VENUE, ZONE_PHOTOS } from '../../shared/venue';
 import { addD, clock, hm } from '../lib/time';
 import MonthCalendar from '../components/MonthCalendar';
 import VenueArt from './VenueArt';
-import { LANGS, errText, setLang, useLang, type Dict } from './i18n';
+import { errText, useLang, type Dict } from './i18n';
+import LangSwitch from './LangSwitch';
 
 const OCCASIONS = ['ไม่มี', 'วันเกิด', 'ครบรอบ', 'ธุรกิจ', 'ดินเนอร์คู่รัก'];
 /** Country calling codes for the picker: Thailand first, then neighbours and the most common visitors, then A–Z. */
@@ -42,7 +43,10 @@ const baht = (n: number) => '฿' + n.toLocaleString('en-US');
 const todayOpen = () => GUEST_SLOTS.some(t => t > clock.now + GUEST_LEAD_MIN);
 const firstDay = () => (todayOpen() ? clock.today : addD(clock.today, 1));
 
-export const blankG = (): GuestState => ({ step: 1, pax: 2, date: firstDay(), time: null, zone: null, occasion: 'ไม่มี', first: '', last: '', cc: '+66', phone: '', email: '', contact: 'LINE', diets: [], spice: '', note: '', agree: false, submitting: false, error: null, no: '', minSpend: null });
+/** A fresh booking, prefilled with the signed-in guest's details from last time. */
+export const blankG = (me?: GuestMe): GuestState => ({ step: 1, pax: 2, date: firstDay(), time: null, zone: null, occasion: 'ไม่มี',
+  first: me?.first || (me?.via === 'line' ? '' : me?.name || ''), last: me?.last || '', cc: me?.cc || '+66', phone: me?.phone || '', email: me?.email || '',
+  contact: me?.via === 'email' ? 'Email' : 'LINE', diets: [], spice: '', note: '', agree: false, submitting: false, error: null, no: '', minSpend: null });
 
 /** Chip choices: `items` are the stored (Thai) values, `label` words them in the guest's language. */
 function Chips({ items, label, active, onPick }: { items: string[]; label: (v: string) => string; active: (v: string) => boolean; onPick: (v: string) => void }) {
@@ -68,22 +72,6 @@ function downloadIcs(t: Dict, no: string, date: string, time: number, pax: numbe
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
   a.download = `${no}.ics`; a.click(); URL.revokeObjectURL(a.href);
-}
-
-/** TH / EN / 中文 switch. */
-function LangSwitch() {
-  const [lang, t] = useLang();
-  return (
-    <div role="group" aria-label={t.language} style={{ marginLeft: 'auto', display: 'flex', background: C.seg, borderRadius: 16, padding: 2, flex: 'none' }}>
-      {LANGS.map(l => {
-        const on = l.id === lang;
-        return (
-          <button key={l.id} type="button" onClick={() => setLang(l.id)} aria-pressed={on} lang={l.html}
-            style={{ border: 0, borderRadius: 14, minWidth: 40, height: 28, padding: '0 10px', fontSize: 12, fontWeight: on ? 600 : 500, cursor: 'pointer', background: on ? '#FFFFFF' : 'transparent', color: on ? C.ink : C.muted, boxShadow: on ? '0 1px 2px rgba(0,0,0,.12)' : 'none' }}>{l.label}</button>
-        );
-      })}
-    </div>
-  );
 }
 
 /** Full-screen photos of the view from an area; swipe sideways between them. */
@@ -129,9 +117,9 @@ function ViewPhotos({ zone, t, onClose }: { zone: Zone; t: Dict; onClose: () => 
   );
 }
 
-export default function GuestFlow() {
+export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; onSignOut: () => void; onExpired: () => void }) {
   const [lang, t] = useLang();
-  const [g, setGState] = useState<GuestState>(blankG);
+  const [g, setGState] = useState<GuestState>(() => blankG(me));
   const setG = <K extends keyof GuestState>(k: K, v: GuestState[K]) => setGState(x => ({ ...x, [k]: v }));
   const [slots, setSlots] = useState<Slot[] | null>(null);
   const [info, setInfo] = useState<GuestAreas | null>(null);
@@ -142,7 +130,7 @@ export default function GuestFlow() {
   const [heroOk, setHeroOk] = useState(true);
   const [honeypot, setHoneypot] = useState('');
   /** Country picked for the phone number (two share +1, so the code alone isn't enough). */
-  const [iso, setIso] = useState('TH');
+  const [iso, setIso] = useState(() => (me.cc && me.cc !== '+66' ? COUNTRIES.find(c => c[2] === me.cc)?.[0] : undefined) || 'TH');
   /** Last error from the server, worded on render so it follows the language switch. */
   const [err, setErr] = useState<{ code?: string; message: string } | null>(null);
 
@@ -182,6 +170,7 @@ export default function GuestFlow() {
       setGState(x => ({ ...x, step: 4, no: r.no, minSpend: r.status === 'pending' ? r.minSpend : null, submitting: false }));
     } catch (e) {
       const ex = e as { status?: number; code?: string; message: string };
+      if (ex.status === 401) { onExpired(); return; } // signed out meanwhile: back to the sign-in page
       setErr(ex);
       // Area filled up meanwhile: send the guest back to pick again.
       setGState(x => (ex.status === 409 ? { ...x, step: 2, zone: null, submitting: false } : { ...x, submitting: false }));
@@ -194,7 +183,7 @@ export default function GuestFlow() {
   let btn = { label: t.nextZone, on: g.time != null, act: () => { setFocusS({ z: null, seq: 0 }); go(2, { zone: null }); } };
   if (g.step === 2) btn = { label: zone ? t.nextBook(t.zoneName[zone]) : t.chooseZone, on: !!area?.ok, act: () => go(3) };
   if (g.step === 3) btn = { label: g.submitting ? t.sending : t.send, on: v3 && !g.submitting, act: () => { void submit(); } };
-  if (g.step === 4) btn = { label: t.again, on: true, act: () => { setErr(null); setGState(blankG()); } };
+  if (g.step === 4) btn = { label: t.again, on: true, act: () => { setErr(null); setGState(blankG({ ...me, first: g.first, last: g.last, cc: g.cc, phone: g.phone })); } };
 
   const zoneText = zone ? t.zoneName[zone] : '';
   const confirmRows: [string, string][] = [[t.rowNo, g.no], [t.rowStatus, g.minSpend != null ? t.statusPending : t.statusOk], [t.rowDate, t.fmtD(g.date)],
@@ -226,6 +215,16 @@ export default function GuestFlow() {
 
         {g.step === 1 && (
           <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: C.bg, borderRadius: 12, padding: '8px 12px' }}>
+              {me.picture
+                ? <img src={me.picture} alt="" style={{ width: 32, height: 32, borderRadius: 16, objectFit: 'cover', flex: 'none' }} />
+                : <span style={{ width: 32, height: 32, borderRadius: 16, flex: 'none', background: me.via === 'line' ? '#06C755' : C.ink, color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 600 }}>{(me.name || me.email || '?').slice(0, 1).toUpperCase()}</span>}
+              <span style={{ flex: 1, minWidth: 0, display: 'grid', lineHeight: 1.3 }}>
+                <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.auth.hello(me.name || me.email || '')}</span>
+                <span style={{ fontSize: 11, color: C.muted }}>{t.auth.via(me.via === 'line' ? 'LINE' : t.email)}</span>
+              </span>
+              <button type="button" onClick={onSignOut} style={{ flex: 'none', border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 16, padding: '6px 12px', fontSize: 12, cursor: 'pointer', color: C.ink }}>{t.auth.logout}</button>
+            </div>
             {heroOk
               ? <img src="/hero.jpg" alt={t.heroAlt} onError={() => setHeroOk(false)} style={{ height: 150, flex: 'none', width: '100%', objectFit: 'cover', borderRadius: 16 }} />
               : <div style={{ height: 150, flex: 'none', borderRadius: 16, background: 'repeating-linear-gradient(135deg,#ECEAE5 0 10px,#F4F3F0 10px 20px)' }} />}

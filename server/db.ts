@@ -78,7 +78,7 @@ export async function rateLimit(key: string, max: number, windowSec: number) {
   const [{ n }] = await db.query<{ n: number }>(
     `with del as (delete from rate_hits where key = $1 and at < now() - make_interval(secs => $2))
      select count(*)::int as n from rate_hits where key = $1 and at >= now() - make_interval(secs => $2)`, [key, windowSec]);
-  if (n >= max) throw new HttpError(429, 'มีการเรียกใช้บ่อยเกินไป กรุณาลองใหม่ภายหลัง');
+  if (n >= max) throw new HttpError(429, 'มีการเรียกใช้บ่อยเกินไป กรุณาลองใหม่ภายหลัง', 'rate');
   await db.query(`insert into rate_hits (key) values ($1)`, [key]);
 }
 

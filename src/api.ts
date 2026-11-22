@@ -34,6 +34,8 @@ export interface Slot { time: number; ok: boolean }
 export interface GuestTable { id: string; label: string; floor: number; x: number; y: number; seats: number; shape: 'rect' | 'round'; chairs: 'lr' | 'tb'; rot: number; zone: Zone }
 /** One area for the guest: can the party sit there at that time (why not), and its Minimum Spending (0 = none). */
 export interface GuestArea { zone: Zone; ok: boolean; why: 'max' | 'solo' | 'size' | 'full' | null; max: number; price: number | null }
+/** The signed-in guest (LINE or email account) and the details from their last booking. */
+export interface GuestMe { name: string; email: string | null; via: 'line' | 'email'; picture: string | null; first: string; last: string; cc: string; phone: string }
 export interface GuestAreas { tables: GuestTable[]; areas: GuestArea[]; holiday: boolean }
 export interface NewBooking { date: string; name: string; pax: number; start: number; dur: number; channel: string; phone: string; note: string; email?: string; status?: 'pending' | 'confirmed' | 'seated'; tables?: string[]; minSpend?: number | null }
 
@@ -59,6 +61,12 @@ export const api = {
   setDayLayout: (date: string, layoutId: string) => req<{ ok: true }>('PUT', `day-layouts/${date}`, { layoutId }),
 
   publicConfig: () => req<{ online: boolean }>('GET', 'public/config'),
+  me: () => req<{ guest: GuestMe | null; line: boolean }>('GET', 'public/me'),
+  signup: (email: string, password: string) => req<{ ok: true }>('POST', 'public/signup', { email, password }),
+  guestLogin: (email: string, password: string) => req<{ ok: true }>('POST', 'public/login', { email, password }),
+  guestLogout: () => req<{ ok: true }>('POST', 'public/logout', {}),
+  forgot: (email: string, lang: string) => req<{ ok: true }>('POST', 'public/forgot', { email, lang }),
+  resetPw: (token: string, password: string) => req<{ ok: true }>('POST', 'public/reset', { token, password }),
   availability: (date: string, pax: number) => req<{ date: string; slots: Slot[] }>('GET', `public/availability?date=${date}&pax=${pax}`),
   guestAreas: (date: string, time: number, pax: number) => req<GuestAreas>('GET', `public/areas?date=${date}&time=${time}&pax=${pax}`),
   guestBook: (g: unknown) => req<{ no: string; date: string; time: number; pax: number; minSpend: number | null; status: string }>('POST', 'public/bookings', g),

@@ -8,6 +8,7 @@ import { bookingPatch, dayLayoutBody, guestBookingBody, layoutUpdateBody, loginB
 import { checkPassword, clearCookie, isStaff, requireStaff, sessionCookie } from './auth.js';
 import { BOOKING_COLS, dayBookings, dayLayout, db, getSettings, lockDate, nextBookingNo, rateLimit, tx } from './db.js';
 import { eventFor, notify } from './mail.js';
+import { guestRoutes, rememberDetails, requireGuest } from './guest.js';
 import { HttpError, body, clientIp, json } from './http.js';
 
 type Handler = (req: Request, params: string[], url: URL) => Promise<Response>;
@@ -43,6 +44,7 @@ const routes: [string, RegExp, Handler][] = [
 
   // ---------- public (guest booking page) ----------
   ['GET', /^public\/config$/, async () => json({ online: onlineBooking() })],
+  ...guestRoutes(requireOnline),
   ['GET', /^public\/availability$/, async (_req, _p, url) => {
     requireOnline();
     const date = url.searchParams.get('date') || '', pax = Number(url.searchParams.get('pax'));
@@ -75,6 +77,7 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['POST', /^public\/bookings$/, async req => {
     requireOnline();
+    const me = await requireGuest(req);
     const g = await body(req, guestBookingBody);
     await rateLimit('guest:' + clientIp(req), 8, 60 * 60);
     const { today, now } = venueNow();
@@ -94,11 +97,12 @@ const routes: [string, RegExp, Handler][] = [
       const status = minSpend > 0 ? 'pending' : 'confirmed';
       const no = await nextBookingNo(q, g.date);
       const [row] = await q.query<Booking>(
-        `insert into bookings (id, date, name, pax, start_min, dur, channel, phone, email, contact_via, note, tables, status, min_spend, diets, spice)
-         values ($1,$2,$3,$4,$5,$6,'Online',$7,$8,$9,$10,$11,$12,$13,$14,$15) returning ${BOOKING_COLS}`,
-        [no, g.date, `${g.first} ${g.last}`.trim(), g.pax, g.time, STAY, `${g.cc} ${g.phone}`, g.email || null, g.contact, note, picked.map(t => t.id), status, minSpend || null, g.diets, g.spice || null]);
+        `insert into bookings (id, date, name, pax, start_min, dur, channel, phone, email, contact_via, note, tables, status, min_spend, diets, spice, guest_id)
+         values ($1,$2,$3,$4,$5,$6,'Online',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning ${BOOKING_COLS}`,
+        [no, g.date, `${g.first} ${g.last}`.trim(), g.pax, g.time, STAY, `${g.cc} ${g.phone}`, g.email || null, g.contact, note, picked.map(t => t.id), status, minSpend || null, g.diets, g.spice || null, me.id]);
       return row;
     });
+    await rememberDetails(me.id, g).catch(e => console.error('remember details failed', e));
     await mail('created', b, s);
     return json({ no: b.no, date: b.date, time: b.start, pax: b.pax, minSpend: b.minSpend, status: b.status }, 201);
   }],

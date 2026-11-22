@@ -19,7 +19,10 @@ function devApi(): Plugin {
           });
           const response: Response = await handle(request);
           res.statusCode = response.status;
-          response.headers.forEach((v, k) => res.setHeader(k, v));
+          // Several cookies can be set at once (LINE login): pass each one through.
+          response.headers.forEach((v, k) => { if (k !== 'set-cookie') res.setHeader(k, v); });
+          const cookies = response.headers.getSetCookie();
+          if (cookies.length) res.setHeader('set-cookie', cookies);
           res.end(Buffer.from(await response.arrayBuffer()));
         } catch (e) {
           next(e);
