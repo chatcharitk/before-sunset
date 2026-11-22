@@ -1,13 +1,13 @@
 // Public booking flow (served at /book). Talks only to the public API; never sees other guests' data.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type { GuestState, Zone } from '../types';
 import { api, type GuestAreas, type Slot } from '../api';
 import { C, MONO, chip } from '../lib/constants';
 import { GUEST_DAYS, GUEST_LEAD_MIN, GUEST_MAX_PAX, GUEST_SLOTS, ONLINE_LAST, ONLINE_OPEN, STAY, ZONES, ZONE_COLOR, ZONE_INFO, ZONE_NAME } from '../../shared/rules';
 import { DIET_OPTIONS, HALAL_EN, HALAL_TH, SPICE_OPTIONS, TERMS, VENUE } from '../../shared/venue';
-import { PLAN_RATIO, RS, areaView, chairSpots, extents, planRooms, planView, tableSize, viewRatio, type PlanView } from '../lib/floor';
 import { addD, clock, fmtD, fmtDLong, hm } from '../lib/time';
 import MonthCalendar from '../components/MonthCalendar';
+import VenueArt from './VenueArt';
 
 const OCCASIONS = ['ไม่มี', 'วันเกิด', 'ครบรอบ', 'ธุรกิจ', 'ดินเนอร์คู่รัก'];
 const CCS = ['+66', '+44', '+1', '+86', '+81', '+33', '+49', '+61'];
@@ -51,70 +51,6 @@ function downloadIcs(no: string, date: string, time: number, pax: number) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
   a.download = `${no}.ics`; a.click(); URL.revokeObjectURL(a.href);
-}
-
-/** Width of the element, kept up to date. */
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [w, setW] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current; if (!el) return;
-    const ro = new ResizeObserver(() => setW(el.clientWidth));
-    ro.observe(el); setW(el.clientWidth);
-    return () => ro.disconnect();
-  }, []);
-  return { ref, w };
-}
-
-/**
- * The whole venue for the guest. Tables are drawn but can't be chosen one by one: tapping a table or an area name
- * picks the area, and the plan glides in to that area so the guest can see where it sits.
- */
-function AreaPlan({ info, focus, picked, onArea }: { info: GuestAreas; focus: Zone | null; picked: Zone | null; onArea: (z: Zone) => void }) {
-  const rooms = planRooms(1);
-  const tables = info.tables;
-  const base = planView(tables), ratio = viewRatio(base);
-  const view: PlanView = focus ? areaView(tables.filter(t => t.zone === focus), ratio) : base;
-  const { ref, w } = useWidth();
-  // The drawing is laid out once at the whole-venue size and scaled with a transform, so zooming is smooth.
-  const W0 = w * 100 / base.w, H0 = W0 / PLAN_RATIO, k = W0 / 640;
-  const sc = base.w / view.w;
-  const transform = `translate(${-view.x / 100 * W0 * sc}px, ${-view.y / 100 * H0 * sc}px) scale(${sc})`;
-  const ok = (z: Zone) => info.areas.find(a => a.zone === z)?.ok ?? false;
-  const box = focus ? extents(tables.filter(t => t.zone === focus), 2.2) : null;
-  return (
-    <div ref={ref} style={{ position: 'relative', flex: 'none', width: '100%', aspectRatio: String(ratio), background: '#F6F5F1', border: '1px solid #D6D3CC', borderRadius: 12, overflow: 'hidden', userSelect: 'none' }}>
-      {w > 0 && (
-        <div style={{ position: 'absolute', left: 0, top: 0, width: W0, height: H0, transformOrigin: '0 0', transform, transition: 'transform .5s cubic-bezier(.2,.7,.2,1)' }}>
-          {rooms.map((r, i) => {
-            const [bg, border, radius, color, fs, fw] = RS[r.k];
-            const z = r.z, tap = !!z;
-            return (
-              <div key={i} onClick={z ? () => onArea(z) : undefined}
-                style={{ position: 'absolute', left: r.l + '%', top: r.t + '%', width: r.w + '%', height: r.h + '%', background: z && z === picked ? ZONE_COLOR[z] : bg, border: z ? `1px solid ${ZONE_COLOR[z]}` : border, borderRadius: radius, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', fontSize: Math.max(8, parseFloat(fs) * k * 0.95), fontWeight: fw, color: z && z === picked ? '#FFFFFF' : z ? ZONE_COLOR[z] : color, overflow: 'hidden', lineHeight: 1.2, whiteSpace: 'nowrap', cursor: tap ? 'pointer' : 'default', zIndex: tap ? 2 : 0 }}>
-                {r.label || ''}
-              </div>
-            );
-          })}
-          {box && <div style={{ position: 'absolute', left: box.x0 + '%', top: box.y0 + '%', width: box.x1 - box.x0 + '%', height: box.y1 - box.y0 + '%', border: `2px solid ${ZONE_COLOR[focus!]}`, borderRadius: 10 * k, background: ZONE_COLOR[focus!] + '14', pointerEvents: 'none' }} />}
-          {tables.map(t => {
-            const sz = tableSize({ ...t, zone: t.zone });
-            const col = ZONE_COLOR[t.zone], on = t.zone === picked, dim = !ok(t.zone);
-            return (
-              <div key={t.id} onClick={() => onArea(t.zone)} role="button" aria-label={`โซน ${ZONE_NAME[t.zone]}`}
-                style={{ position: 'absolute', left: t.x + '%', top: t.y + '%', width: sz.w + '%', height: sz.h + '%', transform: `translate(-50%,-50%) rotate(${t.rot}deg)`, cursor: 'pointer', opacity: dim ? 0.35 : 1 }}>
-                {chairSpots({ ...t, zone: t.zone }, k).map((c, i) => (
-                  <span key={i} style={{ position: 'absolute', left: c.l, top: c.t, width: c.w, height: c.h, transform: 'translate(-50%,-50%)', borderRadius: 3 * k, background: on ? col : '#FFFFFF', opacity: on ? 0.55 : 1, border: `1px solid ${on ? col : '#9A968E'}` }} />
-                ))}
-                <span style={{ position: 'absolute', inset: 0, background: on ? col : '#FFFFFF', border: `1.5px solid ${col}`, borderRadius: t.shape === 'round' ? '50%' : 5 * k }} />
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {focus && <span style={{ position: 'absolute', left: 8, top: 8, background: '#FFFFFF', border: `1px solid ${C.line2}`, borderRadius: 14, padding: '3px 10px', fontSize: 11, fontWeight: 600, color: ZONE_COLOR[focus] }}>{ZONE_NAME[focus]}</span>}
-    </div>
-  );
 }
 
 /** Photo of the view from an area (public/areas/<zone>.jpg); hidden until the restaurant sends one. */
@@ -263,7 +199,7 @@ export default function GuestFlow() {
             </div>
             {!info ? <span style={{ fontSize: 13, color: C.muted }}>กำลังโหลดผังร้าน…</span> : (
               <>
-                <AreaPlan info={info} focus={focus} picked={zone} onArea={pickArea} />
+                <VenueArt info={info} focus={focus} picked={zone} onArea={pickArea} />
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: -10 }}>
                   <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.5 }}>แตะโซนบนผังหรือด้านล่างเพื่อซูมดู · ร้านจะจัดโต๊ะให้ในโซนที่เลือก</span>
                   {focus && <button onClick={() => setFocus(null)} style={{ flex: 'none', border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 16, padding: '6px 12px', fontSize: 12, cursor: 'pointer', color: C.ink }}>ดูทั้งร้าน</button>}
