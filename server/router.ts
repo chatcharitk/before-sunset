@@ -14,7 +14,7 @@ type Handler = (req: Request, params: string[], url: URL) => Promise<Response>;
 
 /** Online (guest) booking is off unless ONLINE_BOOKING=on is set in the environment. */
 const onlineBooking = () => process.env.ONLINE_BOOKING === 'on';
-const requireOnline = () => { if (!onlineBooking()) throw new HttpError(403, 'ยังไม่เปิดรับจองออนไลน์ กรุณาติดต่อร้าน'); };
+const requireOnline = () => { if (!onlineBooking()) throw new HttpError(403, 'ยังไม่เปิดรับจองออนไลน์ กรุณาติดต่อร้าน', 'offline'); };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Can some area seat `pax` with tables free for [start, start + STAY)? */
@@ -62,9 +62,10 @@ const routes: [string, RegExp, Handler][] = [
     const [day, { tables }, s] = await Promise.all([dayBookings(db, date), dayLayout(db, date), getSettings(db)]);
     const areas = ZONES.map(z => {
       const max = zoneMax(s, z), price = minSpendFor(s, z, pax, date);
-      const why = pax > max ? `สูงสุด ${max} ท่าน` : !zoneFits(tables, z, pax) ? (pax === 1 ? 'ไม่รับจอง 1 ท่าน' : `ไม่มีโต๊ะสำหรับ ${pax} ท่าน`)
-        : allocate(z, pax, tables, day, time, STAY) == null ? 'เต็มแล้วในเวลานี้' : null;
-      return { zone: z, ok: !why, why, price: why ? null : price };
+      // Reason as a code; the guest page words it in the guest's language.
+      const why = pax > max ? 'max' : !zoneFits(tables, z, pax) ? (pax === 1 ? 'solo' : 'size')
+        : allocate(z, pax, tables, day, time, STAY) == null ? 'full' : null;
+      return { zone: z, ok: !why, why, max, price: why ? null : price };
     });
     return json({
       tables: tables.map(t => ({ id: t.id, label: t.label, floor: t.floor, x: t.x, y: t.y, seats: t.seats, shape: t.shape, chairs: t.chairs, rot: t.rot, zone: tableZone(t) })),
@@ -77,18 +78,18 @@ const routes: [string, RegExp, Handler][] = [
     const g = await body(req, guestBookingBody);
     await rateLimit('guest:' + clientIp(req), 8, 60 * 60);
     const { today, now } = venueNow();
-    if (g.date < today || g.date >= addDays(today, GUEST_DAYS)) throw new HttpError(400, 'วันที่นี้ไม่เปิดรับจองออนไลน์');
-    if (g.date === today && g.time <= now + GUEST_LEAD_MIN) throw new HttpError(400, 'เวลานี้ผ่านไปแล้ว กรุณาเลือกเวลาอื่น');
+    if (g.date < today || g.date >= addDays(today, GUEST_DAYS)) throw new HttpError(400, 'วันที่นี้ไม่เปิดรับจองออนไลน์', 'date');
+    if (g.date === today && g.time <= now + GUEST_LEAD_MIN) throw new HttpError(400, 'เวลานี้ผ่านไปแล้ว กรุณาเลือกเวลาอื่น', 'past');
     const note = [g.occasion !== 'ไม่มี' ? g.occasion : '', g.note].filter(Boolean).join(' · ');
     const s = await getSettings(db);
     const b = await tx(async q => {
       await lockDate(q, g.date);
       const [day, { capacity, tables }] = await Promise.all([dayBookings(q, g.date), dayLayout(q, g.date)]);
-      if (peakIn(day, g.time, g.time + STAY) + g.pax > capacity.total) throw new HttpError(409, 'ขออภัย เวลานี้เต็มแล้ว กรุณาเลือกเวลาอื่น');
+      if (peakIn(day, g.time, g.time + STAY) + g.pax > capacity.total) throw new HttpError(409, 'ขออภัย เวลานี้เต็มแล้ว กรุณาเลือกเวลาอื่น', 'time-full');
       const minSpend = minSpendFor(s, g.zone, g.pax, g.date);
-      if (minSpend == null) throw new HttpError(409, 'กลุ่มขนาดนี้กรุณาติดต่อร้านทาง LINE');
+      if (minSpend == null) throw new HttpError(409, 'กลุ่มขนาดนี้กรุณาติดต่อร้านทาง LINE', 'group');
       const picked = allocate(g.zone, g.pax, tables, day, g.time, STAY);
-      if (!picked) throw new HttpError(409, 'ขออภัย โซนนี้เต็มแล้วในเวลานี้ กรุณาเลือกโซนหรือเวลาอื่น');
+      if (!picked) throw new HttpError(409, 'ขออภัย โซนนี้เต็มแล้วในเวลานี้ กรุณาเลือกโซนหรือเวลาอื่น', 'area-full');
       // No Minimum Spending: confirmed straight away. Otherwise reserved until the guest pays.
       const status = minSpend > 0 ? 'pending' : 'confirmed';
       const no = await nextBookingNo(q, g.date);
@@ -272,7 +273,7 @@ export async function handle(req: Request): Promise<Response> {
     }
     throw new HttpError(404, `No route: ${req.method} /api/${path}`);
   } catch (e) {
-    if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    if (e instanceof HttpError) return json({ error: e.message, code: e.code }, e.status);
     console.error(e);
     return json({ error: 'เกิดข้อผิดพลาดของระบบ กรุณาลองใหม่' }, 500);
   }

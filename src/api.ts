@@ -1,7 +1,7 @@
 import type { Booking, Capacity, Channel, Deposit, Layout, Settings, Status, Zone } from './types';
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public code?: string) { super(message); }
 }
 
 async function req<T>(method: string, path: string, data?: unknown): Promise<T> {
@@ -14,10 +14,10 @@ async function req<T>(method: string, path: string, data?: unknown): Promise<T> 
       body: data !== undefined ? JSON.stringify(data) : undefined,
     });
   } catch {
-    throw new ApiError(0, 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ต');
+    throw new ApiError(0, 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ต', 'network');
   }
   const out = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, out.error || `เกิดข้อผิดพลาด (${res.status})`);
+  if (!res.ok) throw new ApiError(res.status, out.error || `เกิดข้อผิดพลาด (${res.status})`, out.code);
   return out as T;
 }
 
@@ -33,7 +33,7 @@ export interface HistoryStats { total: number; guests: number; done: number; nos
 export interface Slot { time: number; ok: boolean }
 export interface GuestTable { id: string; label: string; floor: number; x: number; y: number; seats: number; shape: 'rect' | 'round'; chairs: 'lr' | 'tb'; rot: number; zone: Zone }
 /** One area for the guest: can the party sit there at that time (why not), and its Minimum Spending (0 = none). */
-export interface GuestArea { zone: Zone; ok: boolean; why: string | null; price: number | null }
+export interface GuestArea { zone: Zone; ok: boolean; why: 'max' | 'solo' | 'size' | 'full' | null; max: number; price: number | null }
 export interface GuestAreas { tables: GuestTable[]; areas: GuestArea[]; holiday: boolean }
 export interface NewBooking { date: string; name: string; pax: number; start: number; dur: number; channel: string; phone: string; note: string; email?: string; status?: 'pending' | 'confirmed' | 'seated'; tables?: string[]; minSpend?: number | null }
 

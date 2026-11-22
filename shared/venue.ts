@@ -24,5 +24,31 @@ export const TERMS = [
   'หากต้องการยกเลิกหรือเปลี่ยนเวลา กรุณาแจ้งร้านทาง LINE ล่วงหน้า',
 ]
 
+/** The same terms for English and Chinese guests (keep in step with TERMS). */
+export const TERMS_EN = [
+  'We hold your table for up to 15 minutes after the booking time.',
+  'Tables are for up to 2 hours. Please ask our staff if you would like longer.',
+  'The restaurant assigns your table within the area you choose.',
+  'To cancel or change your time, please tell us on LINE in advance.',
+];
+export const TERMS_ZH = [
+  '座位自预订时间起最多保留 15 分钟。',
+  '每桌用餐时间最长 2 小时，如需延长请告知服务员。',
+  '餐厅将在您所选区域内为您安排桌位。',
+  '如需取消或更改时间，请提前通过 LINE 告知餐厅。',
+];
+export const HALAL_ZH = '本餐厅未获清真认证，无法保证按清真标准制备食物。';
+
 export const DIET_OPTIONS = ['แพ้อาหารทะเล', 'แพ้ถั่ว', 'กลูเตนฟรี', 'มังสวิรัติ', 'อื่น ๆ'];
 export const SPICE_OPTIONS = ['ไม่เผ็ด', 'เผ็ดน้อย', 'เผ็ดกลาง', 'เผ็ดมาก'];
+
+/**
+ * Photos of the view from each area, shown by "See the view" on the guest page.
+ * Put the files in public/areas/ and list them here, e.g. front: ['/areas/front-1.jpg', '/areas/front-2.jpg'].
+ */
+export const ZONE_PHOTOS: Record<'front' | 'back' | 'balcony' | 'room', string[]> = {
+  front: [],
+  back: [],
+  balcony: [],
+  room: [],
+};

@@ -1,7 +1,8 @@
 import type { ZodType } from 'zod';
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  /** `code` lets the guest page show the message in the guest's language. */
+  constructor(public status: number, message: string, public code?: string) { super(message); }
 }
 
 export const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>

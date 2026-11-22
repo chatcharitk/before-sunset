@@ -13,6 +13,9 @@ const shiftMonth = (first: string, n: number) => {
 const monthEnd = (first: string) => addD(shiftMonth(first, 1), -1);
 
 export interface DayLoad { guests: number; cap: number }
+/** Wording for the calendar (Thai when not given): month title, weekday heads, shortcut and arrow labels. */
+export interface CalLabels { title: (year: number, month: number) => string; week: string[]; today: string; tomorrow: string; week1: string; prev: string; next: string }
+const TH_LABELS: CalLabels = { title: (y, m) => `${MONTHS[m]} ${y + 543}`, week: WEEK, today: 'วันนี้', tomorrow: 'พรุ่งนี้', week1: '+1 สัปดาห์', prev: 'เดือนก่อน', next: 'เดือนถัดไป' };
 
 interface Props {
   value: string;
@@ -25,10 +28,11 @@ interface Props {
   onMonth?: (from: string, to: string) => void;
   /** Bigger touch targets for the guest page. */
   large?: boolean;
+  labels?: CalLabels;
 }
 
 /** Month grid date picker with month navigation and quick shortcuts. */
-export default function MonthCalendar({ value, onChange, min, max, load, onMonth, large }: Props) {
+export default function MonthCalendar({ value, onChange, min, max, load, onMonth, large, labels = TH_LABELS }: Props) {
   const [month, setMonth] = useState(monthStart(value));
   useEffect(() => { setMonth(monthStart(value)); }, [value]);
   useEffect(() => { onMonth?.(month, monthEnd(month)); }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -54,17 +58,17 @@ export default function MonthCalendar({ value, onChange, min, max, load, onMonth
   return (
     <div style={{ display: 'grid', gap: 10, maxWidth: large ? undefined : 420 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <button type="button" aria-label="เดือนก่อน" onClick={() => canPrev && setMonth(shiftMonth(month, -1))} disabled={!canPrev} style={navBtn(canPrev)}>‹</button>
-        <span style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: 600 }}>{MONTHS[o.getUTCMonth()]} {o.getUTCFullYear() + 543}</span>
-        <button type="button" aria-label="เดือนถัดไป" onClick={() => canNext && setMonth(shiftMonth(month, 1))} disabled={!canNext} style={navBtn(canNext)}>›</button>
+        <button type="button" aria-label={labels.prev} onClick={() => canPrev && setMonth(shiftMonth(month, -1))} disabled={!canPrev} style={navBtn(canPrev)}>‹</button>
+        <span style={{ flex: 1, textAlign: 'center', fontSize: 15, fontWeight: 600 }}>{labels.title(o.getUTCFullYear(), o.getUTCMonth())}</span>
+        <button type="button" aria-label={labels.next} onClick={() => canNext && setMonth(shiftMonth(month, 1))} disabled={!canNext} style={navBtn(canNext)}>›</button>
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {quick('วันนี้', clock.today)}
-        {quick('พรุ่งนี้', tomorrow)}
-        {quick('+1 สัปดาห์', addD(clock.today, 7))}
+        {quick(labels.today, clock.today)}
+        {quick(labels.tomorrow, tomorrow)}
+        {quick(labels.week1, addD(clock.today, 7))}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0,1fr))', gap: 4 }}>
-        {WEEK.map(w => <span key={w} style={{ textAlign: 'center', fontSize: 11, color: C.muted, padding: '2px 0' }}>{w}</span>)}
+        {labels.week.map(w => <span key={w} style={{ textAlign: 'center', fontSize: 11, color: C.muted, padding: '2px 0' }}>{w}</span>)}
         {cells.map((d, i) => {
           if (!d) return <span key={'e' + i} />;
           const ok = d >= min && d <= max, a = d === value, isToday = d === clock.today;
