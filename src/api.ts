@@ -33,7 +33,9 @@ export interface HistoryStats { total: number; guests: number; done: number; nos
 export interface Slot { time: number; ok: boolean }
 export interface GuestTable { id: string; label: string; floor: number; x: number; y: number; seats: number; shape: 'rect' | 'round'; chairs: 'lr' | 'tb'; rot: number; zone: Zone }
 /** One area for the guest: can the party sit there at that time (why not), and its Minimum Spending (0 = none). */
-export interface GuestArea { zone: Zone; ok: boolean; why: 'max' | 'solo' | 'size' | 'full' | null; max: number; price: number | null }
+export type AreaWhy = 'max' | 'min' | 'size' | 'full';
+/** min / max: smallest and largest party the area takes. */
+export interface GuestArea { zone: Zone; ok: boolean; why: AreaWhy | null; min: number; max: number; price: number | null }
 /** The signed-in guest (LINE or email account) and the details from their last booking. */
 export interface GuestMe { name: string; email: string | null; via: 'line' | 'email'; picture: string | null; first: string; last: string; cc: string; phone: string }
 export interface GuestAreas { tables: GuestTable[]; areas: GuestArea[]; holiday: boolean }

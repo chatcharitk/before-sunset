@@ -65,9 +65,11 @@ const routes: [string, RegExp, Handler][] = [
     const areas = ZONES.map(z => {
       const max = zoneMax(s, z), price = minSpendFor(s, z, pax, date);
       // Reason as a code; the guest page words it in the guest's language.
-      const why = pax > max ? 'max' : !zoneFits(tables, z, pax) ? (pax === 1 ? 'solo' : 'size')
+      // Smallest party the area can seat (e.g. 2 where there are no single seats).
+      const min = Array.from({ length: max }, (_, i) => i + 1).find(n => zoneFits(tables, z, n)) ?? 0;
+      const why = pax > max ? 'max' : min && pax < min ? 'min' : !zoneFits(tables, z, pax) ? 'size'
         : allocate(z, pax, tables, day, time, STAY) == null ? 'full' : null;
-      return { zone: z, ok: !why, why, max, price: why ? null : price };
+      return { zone: z, ok: !why, why, min, max, price: why ? null : price };
     });
     return json({
       tables: tables.map(t => ({ id: t.id, label: t.label, floor: t.floor, x: t.x, y: t.y, seats: t.seats, shape: t.shape, chairs: t.chairs, rot: t.rot, zone: tableZone(t) })),

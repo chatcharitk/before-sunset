@@ -2,7 +2,7 @@
 // Wording comes from ./i18n (Thai, English, Chinese); stored values stay in Thai for the staff.
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type { GuestState, Zone } from '../types';
-import { api, type GuestAreas, type GuestMe, type Slot } from '../api';
+import { api, type GuestArea, type GuestAreas, type GuestMe, type Slot } from '../api';
 import { C, MONO, chip } from '../lib/constants';
 import { GUEST_DAYS, GUEST_LEAD_MIN, GUEST_MAX_PAX, GUEST_SLOTS, ONLINE_LAST, ONLINE_OPEN, STAY, ZONES, ZONE_COLOR } from '../../shared/rules';
 import { DIET_OPTIONS, SPICE_OPTIONS, VENUE, ZONE_PHOTOS } from '../../shared/venue';
@@ -159,6 +159,8 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
     setFocus(z);
     if (info?.areas.find(a => a.zone === z)?.ok) setG('zone', z);
   };
+  /** Full sentence on why an area can't take this party. */
+  const whyLong = (a: GuestArea) => a.why === 'max' ? t.whyLong.max(a.max) : a.why === 'min' ? t.whyLong.min(a.min) : a.why === 'size' ? t.whyLong.size(g.pax) : t.whyLong.full(g.pax);
   const go = (step: GuestState['step'], extra: Partial<GuestState> = {}) => { setErr(null); setGState(x => ({ ...x, ...extra, step })); };
 
   const submit = async () => {
@@ -240,6 +242,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                 <button onClick={() => setGState(x => ({ ...x, pax: Math.min(GUEST_MAX_PAX, x.pax + 1), time: null }))} aria-label={t.more} style={round}>+</button>
               </div>
             </div>
+            {g.pax === 1 && <span style={{ fontSize: 12, color: '#6B4A12', background: '#FBF0DC', borderRadius: 10, padding: '10px 12px', marginTop: -10, lineHeight: 1.6 }}>{t.soloNote}</span>}
             {g.pax >= GUEST_MAX_PAX && <span style={{ fontSize: 12, color: C.muted, marginTop: -12, lineHeight: 1.6 }}>{t.maxNote(GUEST_MAX_PAX)}{lineLink}</span>}
             <Section>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -282,21 +285,44 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
               <>
                 <VenueArt info={info} focus={focus.z} seq={focus.seq} picked={zone} onArea={pickArea} onWhole={() => setFocusS(f => ({ z: null, seq: f.seq }))} onPhotos={setPhotos}
                   labels={{ whole: t.whole, zoomIn: t.zoomIn, zoomOut: t.zoomOut, photos: t.seeView, zone: z => t.zoneName[z] }} />
+                {(() => {
+                  // Tapped an area that can't take this party: say why, and offer the areas that can.
+                  const fa = focus.z ? info.areas.find(x => x.zone === focus.z) : undefined;
+                  if (!fa || fa.ok) return null;
+                  const alts = info.areas.filter(x => x.ok);
+                  return (
+                    <div role="status" style={{ marginTop: -10, display: 'grid', gap: 8, background: '#FBF0DC', border: '1px solid #EBD3A6', borderRadius: 12, padding: '12px 14px', color: '#6B4A12', fontSize: 13, lineHeight: 1.5 }}>
+                      <span><b>{t.zoneName[fa.zone]}</b> · {whyLong(fa)}</span>
+                      {alts.length ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 12 }}>{t.alts(g.pax)}</span>
+                          {alts.map(x => (
+                            <button key={x.zone} type="button" onClick={() => pickArea(x.zone)}
+                              style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 34, padding: '0 12px', borderRadius: 17, border: `1px solid ${ZONE_COLOR[x.zone]}`, background: '#FFFFFF', color: ZONE_COLOR[x.zone], fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                              <span style={{ width: 8, height: 8, borderRadius: 4, background: ZONE_COLOR[x.zone] }} />{t.zoneName[x.zone]}
+                            </button>
+                          ))}
+                        </div>
+                      ) : <span style={{ fontSize: 12 }}>{t.noAlts}</span>}
+                    </div>
+                  );
+                })()}
                 <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.5, marginTop: -10 }}>{t.planHint}<br />{t.assignHint}</span>
                 <div style={{ display: 'grid', gap: 8 }}>
                   {ZONES.map(z => {
                     const a = info.areas.find(x => x.zone === z)!, on = zone === z;
-                    const why = a.why === 'max' ? t.why.max(a.max) : a.why === 'size' ? t.why.size(g.pax) : a.why === 'solo' ? t.why.solo() : a.why === 'full' ? t.why.full() : '';
+                    const why = a.why === 'max' ? t.why.max(a.max) : a.why === 'min' ? t.why.min(a.min) : a.why === 'size' ? t.why.size(g.pax) : a.why === 'full' ? t.why.full() : '';
                     return (
                       <button key={z} onClick={() => pickArea(z)} aria-pressed={on}
-                        style={{ display: 'flex', gap: 12, alignItems: 'center', textAlign: 'left', borderStyle: 'solid', borderWidth: on ? 2 : 1, borderColor: on ? ZONE_COLOR[z] : C.line, borderRadius: 14, background: on ? ZONE_COLOR[z] + '12' : '#FFFFFF', padding: on ? '11px 13px' : '12px 14px', cursor: 'pointer', color: C.ink, opacity: a.ok ? 1 : 0.6 }}>
-                        <span style={{ flex: 'none', width: 10, alignSelf: 'stretch', borderRadius: 5, background: ZONE_COLOR[z] }} />
+                        style={{ display: 'flex', gap: 12, alignItems: 'center', textAlign: 'left', borderStyle: 'solid', borderWidth: on ? 2 : 1, borderColor: on ? ZONE_COLOR[z] : C.line, borderRadius: 14, padding: on ? '11px 13px' : '12px 14px', cursor: 'pointer', color: C.ink, background: a.ok ? (on ? ZONE_COLOR[z] + '12' : '#FFFFFF') : C.bg }}>
+                        <span style={{ flex: 'none', width: 10, alignSelf: 'stretch', borderRadius: 5, background: a.ok ? ZONE_COLOR[z] : '#C9C5BD' }} />
                         <span style={{ flex: 1, display: 'grid', gap: 3 }}>
                           <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline' }}>
-                            <span style={{ fontSize: 15, fontWeight: 600 }}>{t.zoneName[z]}</span>
-                            <span style={{ fontSize: 12, fontWeight: 600, color: a.ok ? C.teal : C.muted, whiteSpace: 'nowrap' }}>{a.ok ? (on ? t.picked : t.free) : why}</span>
+                            <span style={{ fontSize: 15, fontWeight: 600, color: a.ok ? C.ink : C.muted }}>{t.zoneName[z]}</span>
+                            <span style={{ fontSize: 12, fontWeight: 600, color: a.ok ? C.teal : '#9A6A16', whiteSpace: 'nowrap' }}>{a.ok ? (on ? t.picked : t.free) : why}</span>
                           </span>
                           <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.5 }}>{t.zoneInfo[z]}</span>
+                          {!a.ok && <span style={{ fontSize: 12, color: '#9A6A16', lineHeight: 1.5 }}>ⓘ {whyLong(a)}</span>}
                           {a.ok && a.price ? <span style={{ fontSize: 12 }}>{t.minSpend} <b style={{ fontFamily: MONO }}>{baht(a.price)}</b></span> : null}
                         </span>
                       </button>
