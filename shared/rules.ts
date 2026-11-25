@@ -122,7 +122,7 @@ export function checkBooking(b: Slot & { name?: string }, day: (Slot & { name: s
 export const ZONES: Zone[] = ['front', 'back', 'balcony', 'room'];
 /** Colour that marks each area on the plans. */
 export const ZONE_COLOR: Record<Zone, string> = { front: '#2E7D7A', back: '#3F6E9E', balcony: '#B5793A', room: '#7A5BA6' };
-export const ZONE_NAME: Record<Zone, string> = { front: 'Front Row', back: 'Back Row', balcony: 'Balcony', room: 'Balcony Room' };
+export const ZONE_NAME: Record<Zone, string> = { front: 'Front Row', back: 'Back Row', balcony: 'Outdoor Balcony', room: 'Balcony Room' };
 /** One line about each area for the guest page. */
 export const ZONE_INFO: Record<Zone, string> = {
   front: 'River Room แถวหน้า ติดกระจก วิววัดอรุณเต็มตา · โต๊ะกลม 2–3 ท่าน',
