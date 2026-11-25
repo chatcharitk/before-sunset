@@ -1,6 +1,6 @@
 // Public booking flow (served at /book). Talks only to the public API; never sees other guests' data.
 // Wording comes from ./i18n (Thai, English, Chinese); stored values stay in Thai for the staff.
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { GuestState, Zone } from '../types';
 import { api, type GuestArea, type GuestAreas, type GuestMe, type Slot } from '../api';
 import { C, MONO, chip } from '../lib/constants';
@@ -78,8 +78,15 @@ function downloadIcs(t: Dict, no: string, date: string, time: number, pax: numbe
 function ViewPhotos({ zone, t, onClose }: { zone: Zone; t: Dict; onClose: () => void }) {
   const photos = ZONE_PHOTOS[zone];
   const [i, setI] = useState(0);
+  const strip = useRef<HTMLDivElement>(null);
+  const goTo = (j: number) => { const el = strip.current; if (el) el.scrollTo({ left: Math.max(0, Math.min(photos.length - 1, j)) * el.clientWidth, behavior: 'smooth' }); };
+  const at = useRef(0); at.current = i;
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowRight') goTo(at.current + 1);
+      else if (e.key === 'ArrowLeft') goTo(at.current - 1);
+    };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
@@ -93,13 +100,20 @@ function ViewPhotos({ zone, t, onClose }: { zone: Zone; t: Dict; onClose: () => 
       </div>
       {photos.length ? (
         <>
-          <div onClick={e => e.stopPropagation()} onScroll={e => { const el = e.currentTarget; setI(Math.round(el.scrollLeft / el.clientWidth)); }}
-            style={{ flex: 1, minHeight: 0, display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', scrollbarWidth: 'none' }}>
+          <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex' }}>
+          <div ref={strip} onClick={e => e.stopPropagation()} onScroll={e => { const el = e.currentTarget; setI(Math.round(el.scrollLeft / el.clientWidth)); }}
+            style={{ flex: 1, minWidth: 0, display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', scrollbarWidth: 'none' }}>
             {photos.map(src => (
               <div key={src} style={{ flex: '0 0 100%', scrollSnapAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 12px' }}>
-                <img src={src} alt={t.viewOf(t.zoneName[zone])} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 10 }} />
+                <img src={src} alt={t.viewOf(t.zoneName[zone])} draggable={false} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 10 }} />
               </div>
             ))}
+          </div>
+          {photos.length > 1 && ([-1, 1] as const).map(d => {
+            const off = d < 0 ? i === 0 : i === photos.length - 1;
+            return <button key={d} type="button" aria-label={d < 0 ? t.prevPhoto : t.nextPhoto} disabled={off} onClick={e => { e.stopPropagation(); goTo(i + d); }}
+              style={{ position: 'absolute', top: '50%', [d < 0 ? 'left' : 'right']: 18, transform: 'translateY(-50%)', width: 40, height: 40, borderRadius: 20, border: 0, background: 'rgba(16,15,13,.55)', color: '#FFFFFF', fontSize: 22, lineHeight: 1, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: off ? 0 : 1, pointerEvents: off ? 'none' : 'auto', transition: 'opacity .2s' }}>{d < 0 ? '‹' : '›'}</button>;
+          })}
           </div>
           {photos.length > 1 && <div style={{ display: 'flex', justifyContent: 'center', gap: 6, padding: '14px 0 calc(18px + env(safe-area-inset-bottom))' }}>
             {photos.map((p, j) => <span key={p} style={{ width: 7, height: 7, borderRadius: 4, background: j === i ? '#FFFFFF' : 'rgba(255,255,255,.35)' }} />)}
