@@ -116,7 +116,8 @@ const tier = z.object({ upTo: z.number().int().min(1).max(40), weekday: amount, 
 const tiers = z.array(tier).min(1).max(10).refine(ts => new Set(ts.map(t => t.upTo)).size === ts.length, 'จำนวนคนซ้ำกัน');
 export const settingsBody = z.object({
   pricing: z.object({ front: tiers, back: tiers, balcony: tiers, room: tiers }),
-  holidays: z.array(date).max(400),
+  holidays: z.array(z.object({ date, name: z.string().trim().max(80), detail: z.string().trim().max(500) })).max(400)
+    .refine(hs => new Set(hs.map(h => h.date)).size === hs.length, 'วันที่ซ้ำกัน'),
   email: z.object({
     enabled: z.boolean(),
     events: z.object({ created: z.boolean(), confirmed: z.boolean(), changed: z.boolean(), cancelled: z.boolean(), other: z.boolean() }),

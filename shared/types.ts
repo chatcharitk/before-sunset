@@ -65,10 +65,13 @@ export interface Layout { name: string; tables: Table[]; capacity: Capacity }
 /** Party sizes up to `upTo` pay `weekday` / `holiday` (festival days). Larger parties contact the restaurant. */
 export interface PriceTier { upTo: number; weekday: number; holiday: number }
 export type MailEvent = 'created' | 'confirmed' | 'changed' | 'cancelled' | 'other';
+/** A festival day: its date (YYYY-MM-DD), a name and notes for the team. */
+export interface Holiday { date: string; name: string; detail: string }
+
 export interface Settings {
   pricing: Record<Zone, PriceTier[]>;
-  /** Festival days (YYYY-MM-DD) that use the holiday price. */
-  holidays: string[];
+  /** Festival days that use the holiday price. */
+  holidays: Holiday[];
   email: { enabled: boolean; events: Record<MailEvent, boolean>; toAdmin: boolean; toGuest: boolean; admins: string[] };
 }
 

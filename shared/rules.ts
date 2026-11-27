@@ -152,7 +152,8 @@ export function withDefaults(s: Partial<Settings> | null | undefined): Settings 
   for (const z of ZONES) if (s?.pricing?.[z]?.length) pricing[z] = s.pricing[z];
   return {
     pricing,
-    holidays: s?.holidays || d.holidays,
+    // Older settings kept dates only.
+    holidays: (s?.holidays || d.holidays).map(h => (typeof h === 'string' ? { date: h, name: '', detail: '' } : h)).sort((a, b) => a.date.localeCompare(b.date)),
     email: { ...d.email, ...(s?.email || {}), events: { ...d.email.events, ...(s?.email?.events || {}) } },
   };
 }
@@ -160,7 +161,8 @@ export function withDefaults(s: Partial<Settings> | null | undefined): Settings 
 const sortTiers = (t: PriceTier[]) => [...t].sort((a, b) => a.upTo - b.upTo);
 /** Largest party an area takes online (above it: contact the restaurant). */
 export const zoneMax = (s: Settings, z: Zone) => Math.max(0, ...s.pricing[z].map(t => t.upTo));
-export const isHoliday = (s: Settings, date: string) => s.holidays.includes(date);
+export const holidayOn = (s: Settings, date: string) => s.holidays.find(h => h.date === date);
+export const isHoliday = (s: Settings, date: string) => !!holidayOn(s, date);
 /** Minimum Spending for a party in an area on a date (0 = none), or null when the party is too large for online booking. */
 export function minSpendFor(s: Settings, z: Zone, pax: number, date: string): number | null {
   const tier = sortTiers(s.pricing[z]).find(t => pax <= t.upTo);

@@ -3,7 +3,7 @@ import type { AppState, Booking, Capacity, Channel, Table } from '../types';
 import { store, useApp } from '../store';
 import { C, CH, MONO } from '../lib/constants';
 import { FLOORS, RD, mk } from '../lib/floor';
-import { CLOSE, DEFAULT_CAPACITY, OPEN, STAY, ZONES, ZONE_NAME, findClash, live, tableZone } from '../../shared/rules';
+import { CLOSE, DEFAULT_CAPACITY, OPEN, STAY, ZONES, ZONE_NAME, findClash, holidayOn, live, tableZone } from '../../shared/rules';
 import { STATUS } from '../lib/status';
 import { clock, fmtB, fmtD, fmtDur, hm } from '../lib/time';
 
@@ -100,11 +100,19 @@ function DaySummary({ s }: { s: AppState }) {
   stats.push({ k: 'ยอดใช้จ่ายขั้นต่ำที่รับแล้ว', v: fmtB(dayLive.reduce((a, b) => a + (b.deposit ? b.deposit.amt : 0), 0)), color: C.ink });
   stats.push({ k: 'ผังโต๊ะ', v: s.layouts[store.layoutId(s.date)]?.name || '—', color: C.ink });
 
+  const hol = s.settings ? holidayOn(s.settings, s.date) : undefined;
   const chCount: Partial<Record<Channel, number>> = {};
   dayLive.forEach(b => { chCount[b.channel] = (chCount[b.channel] || 0) + 1; });
 
   return (
     <>
+      {hol && (
+        <div style={{ display: 'grid', gap: 4, background: '#FBEBC8', borderRadius: 12, padding: '12px 14px', color: '#5E3C08' }}>
+          <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.8 }}>★ วันหยุด / เทศกาล · ใช้ราคาวันหยุด</span>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>{hol.name || fmtD(hol.date)}</span>
+          {hol.detail && <span style={{ fontSize: 12, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{hol.detail}</span>}
+        </div>
+      )}
       <div style={{ display: 'grid', gap: 6 }}>
         <span style={{ fontSize: 13, fontWeight: 500, color: C.muted }}>ลูกค้าในร้านสูงสุด</span>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
