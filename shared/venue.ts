@@ -7,7 +7,7 @@ export const VENUE = {
   whatsapp: '',
   facebook: '',
   /** LINE Official Account link: guests book mainly through LINE. */
-  line: '',
+  line: 'https://line.me/R/ti/p/@476nqlaj',
   address: '',
   maps: '',
   bank: { account: '', no: '', bank: '', type: '' },

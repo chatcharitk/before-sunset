@@ -190,6 +190,8 @@ export const guestRoutes = (requireOnline: () => void): [string, RegExp, Handler
     const q = new URLSearchParams({
       response_type: 'code', client_id: process.env.LINE_CHANNEL_ID!, redirect_uri: callbackUrl(req), state, nonce,
       scope: process.env.LINE_SCOPE || 'profile openid', ui_locales: lang === 'zh' ? 'zh-CN' : lang,
+      // Ask the guest to add the restaurant's LINE Official Account (linked to the channel) as a friend.
+      bot_prompt: process.env.LINE_BOT_PROMPT || 'aggressive',
     });
     return redirect(`https://access.line.me/oauth2/v2.1/authorize?${q}`, [stateCookie]);
   }],
