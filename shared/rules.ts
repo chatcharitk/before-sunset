@@ -20,6 +20,14 @@ export const GUEST_MAX_PAX = 8;
 /** Standard table time; staff can extend it. */
 export const STAY = 120;
 export const GUEST_LEAD_MIN = 30; // online bookings for today need this much notice
+/** Guests can change or cancel their own booking online until this many minutes before it starts. */
+export const GUEST_CHANGE_CUTOFF_MIN = 120;
+/** Can the guest still change or cancel this booking online? Paid bookings go through the restaurant. */
+export function guestCanChange(b: { status: string; date: string; start: number; deposit: unknown }, today: string, now: number) {
+  if (b.status !== 'pending' && b.status !== 'confirmed') return false;
+  if (b.deposit) return false;
+  return b.date > today || (b.date === today && b.start - now >= GUEST_CHANGE_CUTOFF_MIN);
+}
 export const TZ_OFFSET_MIN = 7 * 60; // Asia/Bangkok, no DST
 
 export const ONLINE_OPEN = 660; // 11:00 first online booking

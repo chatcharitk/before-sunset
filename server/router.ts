@@ -1,14 +1,14 @@
 // All API routes. Deployed as one Vercel Function (api/index.ts) and mounted by Vite in dev.
-import type { Booking, Settings, Table } from '../shared/types.js';
+import type { Booking, Capacity, Settings, Table, Zone } from '../shared/types.js';
 import {
   BUFFER, GUEST_DAYS, GUEST_LEAD_MIN, GUEST_SLOTS, STAY, ZONES, addDays, allocate, checkBooking, isHoliday, live,
-  minSpendFor, peakIn, tableNames, tableZone, venueNow, zoneFits, zoneMax,
+  minSpendFor, peakIn, tableNames, tableZone, venueNow, zoneFits, zoneMax, guestCanChange,
 } from '../shared/rules.js';
 import { bookingPatch, dayLayoutBody, guestBookingBody, layoutUpdateBody, loginBody, newLayoutBody, settingsBody, staffBookingBody } from '../shared/schemas.js';
 import { checkPassword, clearCookie, isStaff, requireStaff, sessionCookie } from './auth.js';
 import { BOOKING_COLS, dayBookings, dayLayout, db, getSettings, lockDate, nextBookingNo, rateLimit, tx } from './db.js';
 import { eventFor, notify } from './mail.js';
-import { guestRoutes, rememberDetails, requireGuest } from './guest.js';
+import { currentGuest, guestRoutes, rememberDetails, requireGuest } from './guest.js';
 import { HttpError, body, clientIp, json } from './http.js';
 
 type Handler = (req: Request, params: string[], url: URL) => Promise<Response>;
@@ -31,6 +31,39 @@ async function mail(ev: Parameters<typeof notify>[0], b: Booking, s?: Settings) 
   } catch (e) { console.error('notify failed', e); }
 }
 
+/** `?excl=<booking no>` on the availability calls: leave the guest's own booking out while they change it. */
+async function ownExcl(req: Request, url: URL) {
+  const no = url.searchParams.get('excl');
+  if (!no) return '';
+  const me = await currentGuest(req);
+  if (!me) return '';
+  const r = await db.query<{ id: string }>(`select id from bookings where id = $1 and guest_id = $2`, [no, me.id]);
+  return r[0]?.id || '';
+}
+
+/** A booking as its guest sees it on "My bookings" (no internal table ids). */
+function guestView(b: Booking, tables: Table[]) {
+  const { today, now } = venueNow();
+  const t = tables.find(x => x.id === b.tables[0]);
+  const sp = b.phone.indexOf(' ');
+  return {
+    no: b.no, date: b.date, time: b.start, dur: b.dur, pax: b.pax, status: b.status, zone: t ? tableZone(t) : null,
+    minSpend: b.minSpend, paid: !!b.deposit, canChange: guestCanChange(b, today, now),
+    name: b.name, cc: sp > 0 ? b.phone.slice(0, sp) : '+66', phone: sp > 0 ? b.phone.slice(sp + 1) : b.phone, email: b.email || '',
+    contact: b.contactVia || 'LINE', note: b.note, diets: b.diets, spice: b.spice || '',
+  };
+}
+
+/** Reasons a guest booking can't go ahead at date/time; throws the guest-facing error. Returns the tables and Minimum Spending. */
+function placeGuest(g: { date: string; time: number; pax: number; zone: Zone }, day: Booking[], tables: Table[], capacity: Capacity, s: Settings) {
+  if (peakIn(day, g.time, g.time + STAY) + g.pax > capacity.total) throw new HttpError(409, 'ขออภัย เวลานี้เต็มแล้ว กรุณาเลือกเวลาอื่น', 'time-full');
+  const minSpend = minSpendFor(s, g.zone, g.pax, g.date);
+  if (minSpend == null) throw new HttpError(409, 'กลุ่มขนาดนี้กรุณาติดต่อร้านทาง LINE', 'group');
+  const picked = allocate(g.zone, g.pax, tables, day, g.time, STAY);
+  if (!picked) throw new HttpError(409, 'ขออภัย โซนนี้เต็มแล้วในเวลานี้ กรุณาเลือกโซนหรือเวลาอื่น', 'area-full');
+  return { picked, minSpend };
+}
+
 const routes: [string, RegExp, Handler][] = [
   // ---------- session ----------
   ['GET', /^session$/, async req => json({ staff: isStaff(req) })],
@@ -45,25 +78,27 @@ const routes: [string, RegExp, Handler][] = [
   // ---------- public (guest booking page) ----------
   ['GET', /^public\/config$/, async () => json({ online: onlineBooking() })],
   ...guestRoutes(requireOnline),
-  ['GET', /^public\/availability$/, async (_req, _p, url) => {
+  ['GET', /^public\/availability$/, async (req, _p, url) => {
     requireOnline();
     const date = url.searchParams.get('date') || '', pax = Number(url.searchParams.get('pax'));
     if (!DATE.test(date) || !Number.isInteger(pax) || pax < 1) throw new HttpError(400, 'invalid date or pax');
     const { today, now } = venueNow();
     const open = date >= today && date < addDays(today, GUEST_DAYS);
     if (!open) return json({ date, slots: GUEST_SLOTS.map(t => ({ time: t, ok: false })), fits: true });
-    const [day, { capacity, tables }, s] = await Promise.all([dayBookings(db, date), dayLayout(db, date), getSettings(db)]);
+    const [all, { capacity, tables }, s, excl] = await Promise.all([dayBookings(db, date), dayLayout(db, date), getSettings(db), ownExcl(req, url)]);
+    const day = all.filter(b => b.id !== excl);
     const slots = GUEST_SLOTS.map(t => ({ time: t, ok: !(date === today && t <= now + GUEST_LEAD_MIN) && peakIn(day, t, t + STAY) + pax <= capacity.total && seatable(day, tables, t, pax, s) }));
     // Can any area ever seat this party online? If not, the page asks the guest to contact the restaurant instead of showing "full".
     const fits = ZONES.some(z => pax <= zoneMax(s, z) && zoneFits(tables, z, pax));
     return json({ date, slots, fits });
   }],
   // Areas for the guest: the plan (tables without any booking details) and, per area, whether the party fits at that time.
-  ['GET', /^public\/areas$/, async (_req, _p, url) => {
+  ['GET', /^public\/areas$/, async (req, _p, url) => {
     requireOnline();
     const date = url.searchParams.get('date') || '', time = Number(url.searchParams.get('time')), pax = Number(url.searchParams.get('pax'));
     if (!DATE.test(date) || !GUEST_SLOTS.includes(time) || !Number.isInteger(pax) || pax < 1) throw new HttpError(400, 'invalid date, time or pax');
-    const [day, { tables }, s] = await Promise.all([dayBookings(db, date), dayLayout(db, date), getSettings(db)]);
+    const [all, { tables }, s, excl] = await Promise.all([dayBookings(db, date), dayLayout(db, date), getSettings(db), ownExcl(req, url)]);
+    const day = all.filter(b => b.id !== excl);
     const areas = ZONES.map(z => {
       const max = zoneMax(s, z), price = minSpendFor(s, z, pax, date);
       // Reason as a code; the guest page words it in the guest's language.
@@ -92,11 +127,7 @@ const routes: [string, RegExp, Handler][] = [
     const b = await tx(async q => {
       await lockDate(q, g.date);
       const [day, { capacity, tables }] = await Promise.all([dayBookings(q, g.date), dayLayout(q, g.date)]);
-      if (peakIn(day, g.time, g.time + STAY) + g.pax > capacity.total) throw new HttpError(409, 'ขออภัย เวลานี้เต็มแล้ว กรุณาเลือกเวลาอื่น', 'time-full');
-      const minSpend = minSpendFor(s, g.zone, g.pax, g.date);
-      if (minSpend == null) throw new HttpError(409, 'กลุ่มขนาดนี้กรุณาติดต่อร้านทาง LINE', 'group');
-      const picked = allocate(g.zone, g.pax, tables, day, g.time, STAY);
-      if (!picked) throw new HttpError(409, 'ขออภัย โซนนี้เต็มแล้วในเวลานี้ กรุณาเลือกโซนหรือเวลาอื่น', 'area-full');
+      const { picked, minSpend } = placeGuest(g, day, tables, capacity, s);
       // No Minimum Spending: confirmed straight away. Otherwise reserved until the guest pays.
       const status = minSpend > 0 ? 'pending' : 'confirmed';
       const no = await nextBookingNo(q, g.date);
@@ -109,6 +140,60 @@ const routes: [string, RegExp, Handler][] = [
     await rememberDetails(me.id, g).catch(e => console.error('remember details failed', e));
     await mail('created', b, s);
     return json({ no: b.no, date: b.date, time: b.start, pax: b.pax, minSpend: b.minSpend, status: b.status }, 201);
+  }],
+
+  // ---------- guest: my bookings ----------
+  ['GET', /^public\/my-bookings$/, async req => {
+    const me = await requireGuest(req);
+    const rows = await db.query<Booking>(`select ${BOOKING_COLS} from bookings where guest_id = $1 and date >= $2 order by date desc, start_min desc limit 40`,
+      [me.id, addDays(venueNow().today, -60)]);
+    const layouts = new Map<string, Table[]>();
+    for (const d of new Set(rows.map(b => b.date))) layouts.set(d, (await dayLayout(db, d)).tables);
+    return json({ bookings: rows.map(b => guestView(b, layouts.get(b.date) || [])) });
+  }],
+  ['PUT', /^public\/my-bookings\/([\w-]+)$/, async (req, [no]) => {
+    requireOnline();
+    const me = await requireGuest(req);
+    const g = await body(req, guestBookingBody);
+    await rateLimit('guest-change:' + me.id, 20, 60 * 60);
+    const { today, now } = venueNow();
+    if (g.date < today || g.date >= addDays(today, GUEST_DAYS)) throw new HttpError(400, 'วันที่นี้ไม่เปิดรับจองออนไลน์', 'date');
+    if (g.date === today && g.time <= now + GUEST_LEAD_MIN) throw new HttpError(400, 'เวลานี้ผ่านไปแล้ว กรุณาเลือกเวลาอื่น', 'past');
+    const note = [g.occasion !== 'ไม่มี' ? g.occasion : '', g.note].filter(Boolean).join(' · ');
+    const s = await getSettings(db);
+    const b = await tx(async q => {
+      const [peek] = await q.query<{ date: string }>(`select date::text as date from bookings where id = $1 and guest_id = $2`, [no, me.id]);
+      if (!peek) throw new HttpError(404, 'ไม่พบการจองนี้', 'not-found');
+      // Lock both days in a fixed order (the same as staff edits) before touching the row.
+      for (const d of [...new Set([peek.date, g.date])].sort()) await lockDate(q, d);
+      const [cur] = await q.query<Booking>(`select ${BOOKING_COLS} from bookings where id = $1 and guest_id = $2 for update`, [no, me.id]);
+      if (!cur || !guestCanChange(cur, today, now)) throw new HttpError(409, 'การจองนี้แก้ไขออนไลน์ไม่ได้แล้ว กรุณาติดต่อร้านทาง LINE', 'locked');
+      const [all, { capacity, tables }] = await Promise.all([dayBookings(q, g.date), dayLayout(q, g.date)]);
+      const { picked, minSpend } = placeGuest(g, all.filter(x => x.id !== cur.id), tables, capacity, s);
+      const status = minSpend > 0 ? 'pending' : 'confirmed';
+      const [row] = await q.query<Booking>(
+        `update bookings set date = $2, pax = $3, start_min = $4, dur = $5, name = $6, phone = $7, email = $8, contact_via = $9, note = $10,
+           tables = $11, status = $12, min_spend = $13, diets = $14, spice = $15, updated_at = now() where id = $1 returning ${BOOKING_COLS}`,
+        [cur.id, g.date, g.pax, g.time, STAY, `${g.first} ${g.last}`.trim(), `${g.cc} ${g.phone}`, g.email || null, g.contact, note,
+          picked.map(t => t.id), status, minSpend || null, g.diets, g.spice || null]);
+      return row;
+    });
+    await rememberDetails(me.id, g).catch(e => console.error('remember details failed', e));
+    await mail('changed', b, s);
+    return json({ no: b.no, date: b.date, time: b.start, pax: b.pax, minSpend: b.minSpend, status: b.status });
+  }],
+  ['POST', /^public\/my-bookings\/([\w-]+)\/cancel$/, async (req, [no]) => {
+    const me = await requireGuest(req);
+    const { today, now } = venueNow();
+    const b = await tx(async q => {
+      const [cur] = await q.query<Booking>(`select ${BOOKING_COLS} from bookings where id = $1 and guest_id = $2 for update`, [no, me.id]);
+      if (!cur) throw new HttpError(404, 'ไม่พบการจองนี้', 'not-found');
+      if (!guestCanChange(cur, today, now)) throw new HttpError(409, 'การจองนี้ยกเลิกออนไลน์ไม่ได้แล้ว กรุณาติดต่อร้านทาง LINE', 'locked');
+      const [row] = await q.query<Booking>(`update bookings set status = 'cancelled', tables = '{}', updated_at = now() where id = $1 returning ${BOOKING_COLS}`, [cur.id]);
+      return row;
+    });
+    await mail('cancelled', b);
+    return json({ ok: true });
   }],
 
   // ---------- staff ----------

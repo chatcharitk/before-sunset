@@ -2,7 +2,8 @@
 // Wording comes from ./i18n (Thai, English, Chinese); stored values stay in Thai for the staff.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { GuestState, Zone } from '../types';
-import { api, type GuestArea, type GuestAreas, type GuestMe, type Slot } from '../api';
+import { api, type GuestArea, type GuestAreas, type GuestMe, type MyBooking, type Slot } from '../api';
+import MyBookings from './MyBookings';
 import { C, MONO, chip } from '../lib/constants';
 import { GUEST_DAYS, GUEST_LEAD_MIN, GUEST_MAX_PAX, GUEST_SLOTS, ONLINE_LAST, ONLINE_OPEN, STAY, ZONES, ZONE_COLOR } from '../../shared/rules';
 import { DIET_OPTIONS, SPICE_OPTIONS, VENUE, ZONE_PHOTOS } from '../../shared/venue';
@@ -149,18 +150,38 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
   const [iso, setIso] = useState(() => (me.cc && me.cc !== '+66' ? COUNTRIES.find(c => c[2] === me.cc)?.[0] : undefined) || 'TH');
   /** Last error from the server, worded on render so it follows the language switch. */
   const [err, setErr] = useState<{ code?: string; message: string } | null>(null);
+  /** "My bookings" list instead of the booking steps. */
+  const [view, setView] = useState<'book' | 'mine'>('book');
+  /** The guest's own booking being changed (the steps then save over it instead of booking anew). */
+  const [editing, setEditing] = useState<MyBooking | null>(null);
+  const excl = editing?.no || '';
+  /** Upcoming bookings, for the count on the "My bookings" button. */
+  const [upcoming, setUpcoming] = useState<number | null>(null);
+  useEffect(() => {
+    if (view !== 'book') return;
+    api.myBookings().then(r => setUpcoming(r.bookings.filter(b => (b.status === 'pending' || b.status === 'confirmed') && b.date >= clock.today).length)).catch(() => setUpcoming(null));
+  }, [view]);
+  const startEdit = (b: MyBooking) => {
+    const sp = b.name.indexOf(' ');
+    setEditing(b); setErr(null);
+    setIso((b.cc && b.cc !== '+66' ? COUNTRIES.find(c => c[2] === b.cc)?.[0] : undefined) || 'TH');
+    setGState({ ...blankG(me), pax: b.pax, date: b.date, time: b.time, zone: b.zone, first: sp > 0 ? b.name.slice(0, sp) : b.name, last: sp > 0 ? b.name.slice(sp + 1) : '',
+      cc: b.cc, phone: b.phone, email: b.email, contact: b.contact, diets: b.diets, spice: b.spice, note: b.note });
+    setView('book');
+  };
+  const stopEdit = () => { setEditing(null); setErr(null); setGState(blankG(me)); setView('mine'); };
 
   useEffect(() => {
     let cancelled = false;
     setSlots(null);
-    api.availability(g.date, g.pax).then(r => { if (!cancelled) { setSlots(r.slots); setFits(r.fits !== false); } }).catch(() => { if (!cancelled) { setSlots([]); setFits(true); } });
+    api.availability(g.date, g.pax, excl).then(r => { if (!cancelled) { setSlots(r.slots); setFits(r.fits !== false); } }).catch(() => { if (!cancelled) { setSlots([]); setFits(true); } });
     return () => { cancelled = true; };
-  }, [g.date, g.pax]);
+  }, [g.date, g.pax, excl]);
 
   const loadTables = () => {
     if (g.time == null) return;
     setInfo(null);
-    api.guestAreas(g.date, g.time, g.pax).then(setInfo).catch(e => setErr(e as Error));
+    api.guestAreas(g.date, g.time, g.pax, excl).then(setInfo).catch(e => setErr(e as Error));
   };
   useEffect(() => { if (g.step === 2) loadTables(); }, [g.step, g.date, g.time, g.pax]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -183,8 +204,9 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
     setErr(null);
     setGState(x => ({ ...x, submitting: true }));
     try {
-      const r = await api.guestBook({ date: g.date, time: g.time, pax: g.pax, zone: g.zone, first: g.first, last: g.last, cc: g.cc, phone: g.phone, email: g.email,
-        contact: g.contact, occasion: g.occasion, diets: g.diets, spice: g.spice, note: g.note, agree: g.agree, website: honeypot });
+      const body = { date: g.date, time: g.time, pax: g.pax, zone: g.zone, first: g.first, last: g.last, cc: g.cc, phone: g.phone, email: g.email,
+        contact: g.contact, occasion: g.occasion, diets: g.diets, spice: g.spice, note: g.note, agree: g.agree, website: honeypot };
+      const r = editing ? await api.changeMine(editing.no, body) : await api.guestBook(body);
       setGState(x => ({ ...x, step: 4, no: r.no, minSpend: r.status === 'pending' ? r.minSpend : null, submitting: false }));
     } catch (e) {
       const ex = e as { status?: number; code?: string; message: string };
@@ -198,10 +220,12 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
   // Email is optional; when typed it must look like an address.
   const emailOk = !g.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(g.email.trim());
   const v3 = !!g.first.trim() && g.phone.replace(/\D/g, '').length >= 6 && emailOk && g.agree;
-  let btn = { label: t.nextZone, on: g.time != null, act: () => { setFocusS({ z: null, seq: 0 }); go(2, { zone: null }); } };
+  let btn = { label: t.nextZone, on: g.time != null, act: () => { setFocusS({ z: editing ? g.zone : null, seq: 0 }); go(2, editing ? {} : { zone: null }); } };
   if (g.step === 2) btn = { label: zone ? t.nextBook(t.zoneName[zone]) : t.chooseZone, on: !!area?.ok, act: () => go(3) };
-  if (g.step === 3) btn = { label: g.submitting ? t.sending : t.send, on: v3 && !g.submitting, act: () => { void submit(); } };
-  if (g.step === 4) btn = { label: t.again, on: true, act: () => { setErr(null); setGState(blankG({ ...me, first: g.first, last: g.last, cc: g.cc, phone: g.phone })); } };
+  if (g.step === 3) btn = { label: g.submitting ? t.sending : editing ? t.mine.save : t.send, on: v3 && !g.submitting, act: () => { void submit(); } };
+  if (g.step === 4) btn = editing
+    ? { label: t.mine.back, on: true, act: () => { setEditing(null); setGState(blankG(me)); setView('mine'); } }
+    : { label: t.again, on: true, act: () => { setErr(null); setGState(blankG({ ...me, first: g.first, last: g.last, cc: g.cc, phone: g.phone })); } };
 
   const zoneText = zone ? t.zoneName[zone] : '';
   const confirmRows: [string, string][] = [[t.rowNo, g.no], [t.rowStatus, g.minSpend != null ? t.statusPending : t.statusOk], [t.rowDate, t.fmtD(g.date)],
@@ -214,6 +238,8 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
       {VENUE.line && <a href={VENUE.line} target="_blank" rel="noopener noreferrer" style={{ ...outlineBtn, minHeight: 42, background: '#06C755', borderColor: '#06C755', color: '#FFFFFF', fontWeight: 600 }}>{t.contactAdmin}</a>}
     </div>
   );
+
+  if (view === 'mine') return <MyBookings onBack={() => setView('book')} onChange={startEdit} onExpired={onExpired} />;
 
   return (
     <>
@@ -232,6 +258,12 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
           <div style={{ display: 'flex', gap: 4 }}>{STEPS.map(i => <span key={i} style={{ flex: 1, height: 3, borderRadius: 2, background: i <= g.step ? C.accent : C.line }} />)}</div>
           <span style={{ fontSize: 12, color: C.muted }}>{t.stepOf(STEPS.indexOf(g.step) + 1, STEPS.length, t.steps[g.step])}</span>
         </div>
+        {editing && g.step !== 4 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#FBF0DC', border: '1px solid #EBD3A6', borderRadius: 10, padding: '7px 10px', fontSize: 12, color: '#6B4A12' }}>
+            <span style={{ flex: 1, minWidth: 0, fontWeight: 600 }}>✎ {t.mine.editing(editing.no)}</span>
+            <button type="button" onClick={stopEdit} style={{ flex: 'none', border: `1px solid #E2C48E`, background: '#FFFFFF', borderRadius: 14, padding: '4px 10px', fontSize: 12, cursor: 'pointer', color: '#6B4A12' }}>{t.mine.stopEdit}</button>
+          </div>
+        )}
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '16px 20px 20px', display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -249,6 +281,16 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
               </span>
               <button type="button" onClick={onSignOut} style={{ flex: 'none', border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 16, padding: '6px 12px', fontSize: 12, cursor: 'pointer', color: C.ink }}>{t.auth.logout}</button>
             </div>
+            {!editing && (
+              <button type="button" onClick={() => setView('mine')} style={{ display: 'flex', alignItems: 'center', gap: 12, border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 12, padding: '10px 14px', cursor: 'pointer', textAlign: 'left', color: C.ink, marginTop: -10 }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: 'none' }}><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+                <span style={{ flex: 1, display: 'grid', lineHeight: 1.3 }}>
+                  <span style={{ fontSize: 14, fontWeight: 600 }}>{t.mine.open}</span>
+                  <span style={{ fontSize: 12, color: C.muted }}>{t.mine.count(upcoming || 0)}</span>
+                </span>
+                <span style={{ color: C.muted, fontSize: 18 }}>›</span>
+              </button>
+            )}
             {heroOk
               ? <img src="/hero.jpg" alt={t.heroAlt} onError={() => setHeroOk(false)} style={{ height: 150, flex: 'none', width: '100%', objectFit: 'cover', borderRadius: 16 }} />
               : <div style={{ height: 150, flex: 'none', borderRadius: 16, background: 'repeating-linear-gradient(135deg,#ECEAE5 0 10px,#F4F3F0 10px 20px)' }} />}
@@ -427,7 +469,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
           <>
             <div style={{ display: 'grid', gap: 10, justifyItems: 'center', textAlign: 'center', paddingTop: 8 }}>
               <span style={{ width: 60, height: 60, borderRadius: 30, background: g.minSpend != null ? '#7A5BA6' : C.teal, color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26 }}>✓</span>
-              <span style={{ fontWeight: 600, fontSize: 26, lineHeight: 1.2 }}>{g.minSpend != null ? t.reserved : t.booked}</span>
+              <span style={{ fontWeight: 600, fontSize: 26, lineHeight: 1.2 }}>{editing ? t.mine.changedHead : g.minSpend != null ? t.reserved : t.booked}</span>
               <span style={{ fontSize: 13, color: C.muted, lineHeight: 1.6 }}>{g.minSpend != null ? t.pendingNote : t.seeYou(VENUE.name)}<br />{t.assigned(zoneText)}</span>
             </div>
             <div style={{ border: `1px solid ${C.line}`, borderRadius: 14, padding: '4px 16px' }}>
@@ -449,6 +491,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                 {VENUE.line && <a href={VENUE.line} target="_blank" rel="noopener noreferrer" style={outlineBtn}>{t.sendSlip}</a>}
               </div>
             )}
+            {!editing && <button type="button" onClick={() => { setGState(blankG({ ...me, first: g.first, last: g.last, cc: g.cc, phone: g.phone })); setView('mine'); }} style={outlineBtn}>{t.mine.open}</button>}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <button onClick={() => g.time != null && downloadIcs(t, g.no, g.date, g.time, g.pax)} style={outlineBtn}>{t.addCal}</button>
               {VENUE.maps ? <a href={VENUE.maps} target="_blank" rel="noopener noreferrer" style={outlineBtn}>{t.map}</a> : VENUE.line ? <a href={VENUE.line} target="_blank" rel="noopener noreferrer" style={outlineBtn}>{t.lineUs}</a> : null}

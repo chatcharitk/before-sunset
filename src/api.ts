@@ -38,6 +38,12 @@ export type AreaWhy = 'max' | 'min' | 'size' | 'full';
 export interface GuestArea { zone: Zone; ok: boolean; why: AreaWhy | null; min: number; max: number; price: number | null }
 /** The signed-in guest (LINE or email account) and the details from their last booking. */
 export interface GuestMe { name: string; email: string | null; via: 'line' | 'email'; picture: string | null; first: string; last: string; cc: string; phone: string }
+/** A booking on the guest's "My bookings" list. */
+export interface MyBooking {
+  no: string; date: string; time: number; dur: number; pax: number; status: string; zone: Zone | null;
+  minSpend: number | null; paid: boolean; canChange: boolean;
+  name: string; cc: string; phone: string; email: string; contact: string; note: string; diets: string[]; spice: string;
+}
 export interface GuestAreas { tables: GuestTable[]; areas: GuestArea[]; holiday: boolean }
 export interface NewBooking { date: string; name: string; pax: number; start: number; dur: number; channel: string; phone: string; note: string; email?: string; status?: 'pending' | 'confirmed' | 'seated'; tables?: string[]; minSpend?: number | null }
 
@@ -69,7 +75,10 @@ export const api = {
   guestLogout: () => req<{ ok: true }>('POST', 'public/logout', {}),
   forgot: (email: string, lang: string) => req<{ ok: true }>('POST', 'public/forgot', { email, lang }),
   resetPw: (token: string, password: string) => req<{ ok: true }>('POST', 'public/reset', { token, password }),
-  availability: (date: string, pax: number) => req<{ date: string; slots: Slot[]; fits: boolean }>('GET', `public/availability?date=${date}&pax=${pax}`),
-  guestAreas: (date: string, time: number, pax: number) => req<GuestAreas>('GET', `public/areas?date=${date}&time=${time}&pax=${pax}`),
+  availability: (date: string, pax: number, excl = '') => req<{ date: string; slots: Slot[]; fits: boolean }>('GET', `public/availability?date=${date}&pax=${pax}${excl ? '&excl=' + encodeURIComponent(excl) : ''}`),
+  guestAreas: (date: string, time: number, pax: number, excl = '') => req<GuestAreas>('GET', `public/areas?date=${date}&time=${time}&pax=${pax}${excl ? '&excl=' + encodeURIComponent(excl) : ''}`),
+  myBookings: () => req<{ bookings: MyBooking[] }>('GET', 'public/my-bookings'),
+  changeMine: (no: string, g: unknown) => req<{ no: string; date: string; time: number; pax: number; minSpend: number | null; status: string }>('PUT', `public/my-bookings/${encodeURIComponent(no)}`, g),
+  cancelMine: (no: string) => req<{ ok: true }>('POST', `public/my-bookings/${encodeURIComponent(no)}/cancel`),
   guestBook: (g: unknown) => req<{ no: string; date: string; time: number; pax: number; minSpend: number | null; status: string }>('POST', 'public/bookings', g),
 };
