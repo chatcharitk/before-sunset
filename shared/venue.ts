@@ -46,10 +46,10 @@ export const SPICE_OPTIONS = ['ไม่เผ็ด', 'เผ็ดน้อย
  * Photos of the view from each area, shown by "See the view" on the guest page.
  * The files live in public/zones/; the first photo of each area is the one shown first.
  */
-const shots = (z: string) => [1, 2, 3].map(i => `/zones/${z}-${i}.jpg`);
+const shots = (z: string, n = 3) => Array.from({ length: n }, (_, i) => `/zones/${z}-${i + 1}.jpg`);
 export const ZONE_PHOTOS: Record<'front' | 'back' | 'balcony' | 'room', string[]> = {
   front: shots('front'),     // River Room · Front Row
   back: shots('back'),       // River Room · Back Row
-  balcony: shots('balcony'), // Outdoor Balcony
+  balcony: shots('balcony', 4), // Outdoor Balcony
   room: shots('room'),       // Balcony Room
 };
