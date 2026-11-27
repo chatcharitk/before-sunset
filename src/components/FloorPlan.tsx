@@ -45,6 +45,22 @@ function useBox() {
   return { ref, ...size };
 }
 
+/** Edges of the shortest tree joining these tables (Prim), measured in plan pixels. */
+function joinEdges(ts: Table[], w: number, h: number): [Table, Table][] {
+  if (ts.length < 2) return [];
+  const d = (a: Table, b: Table) => Math.hypot((a.x - b.x) * w, (a.y - b.y) * h);
+  const inT = [ts[0]], rest = ts.slice(1), out: [Table, Table][] = [];
+  while (rest.length) {
+    let best: [number, Table, number] = [Infinity, inT[0], 0];
+    rest.forEach((r, i) => inT.forEach(a => { const v = d(a, r); if (v < best[0]) best = [v, a, i]; }));
+    const [, a, i] = best; out.push([a, rest[i]]); inT.push(rest[i]); rest.splice(i, 1);
+  }
+  return out;
+}
+
+/** A booking spread over two or more tables on this floor, drawn joined on the plan. */
+interface Merge { b: Booking; ts: Table[]; kind: 'now' | 'later' | 'sel' }
+
 const GAP = 12;
 /** Height of the colour key laid out in rows across `w` px (items are at least 130px wide). */
 const keyRowsH = (w: number) => {
@@ -87,6 +103,18 @@ export default function FloorPlan({ live: isLive = false }: { live?: boolean }) 
   const k = fit.w ? fullW / BASE_W : 1;
   const door = rooms.find(r => r.k === 'door');
   const doorHidden = !!door && door.t + door.h / 2 > view.y + view.h;
+  // Merged tables: the party there now, the next party on free tables, and the selected booking.
+  const merges: Merge[] = [];
+  if (!s.edit) {
+    const onFloor = (b: Booking) => store.eff(b).map(id => floorTables.find(t => t.id === id)).filter((t): t is Table => !!t);
+    const seen = new Set<string>();
+    for (const b of dayLive) {
+      const ts = onFloor(b); if (ts.length < 2) continue;
+      if (b.start <= T && T < endOf(b)) { merges.push({ b, ts, kind: 'now' }); seen.add(b.id); }
+      else if (b.start > T && ts.every(t => !activeAt(t) && nextAt(t)?.id === b.id)) { merges.push({ b, ts, kind: 'later' }); seen.add(b.id); }
+    }
+    if (selB && !seen.has(selB.id)) { const ts = onFloor(selB); if (ts.length > 1) merges.push({ b: selB, ts, kind: 'sel' }); }
+  }
   /** Font size scaled with the plan (gentler than the plan itself so labels stay readable), never below 9px. */
   const px = (n: number) => Math.max(9, +(n * Math.min(1.2, k ** 0.6)).toFixed(1));
 
@@ -151,6 +179,18 @@ export default function FloorPlan({ live: isLive = false }: { live?: boolean }) 
                 </div>
               );
             })}
+            {merges.length > 0 && (
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none' }}>
+                {merges.flatMap(m => {
+                  const st = STATUS[store.disp(m.b).k];
+                  const color = m.kind === 'now' ? st.fill : m.kind === 'later' ? LATER.border : C.ink;
+                  return joinEdges(m.ts, fullW, fullH).map(([a, z], i) => (
+                    <line key={m.b.id + i} x1={a.x} y1={a.y} x2={z.x} y2={z.y} stroke={color} strokeLinecap="round" vectorEffect="non-scaling-stroke"
+                      strokeWidth={Math.max(6, (m.kind === 'now' ? 16 : 8) * k)} strokeOpacity={m.kind === 'now' ? 0.9 : 0.8} strokeDasharray={m.kind === 'now' ? undefined : `${8 * k} ${7 * k}`} />
+                  ));
+                })}
+              </svg>
+            )}
             {floorTables.map(t => {
               const sz = tableSize(t), b = s.edit ? undefined : activeAt(t), nx = !s.edit && !b ? nextAt(t) : undefined;
               const st = b ? STATUS[store.disp(b).k] : null;
@@ -169,10 +209,26 @@ export default function FloorPlan({ live: isLive = false }: { live?: boolean }) 
                   <div style={{ position: 'absolute', inset: 0, background: bg, border, borderRadius: t.shape === 'round' ? '50%' : 8 * k, boxShadow: ring, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'visible' }}>
                     <div style={{ transform: `rotate(${-t.rot}deg)`, display: 'flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.15, color, pointerEvents: 'none' }}>
                       <span style={{ fontFamily: MONO, fontSize: px(12), fontWeight: 600 }}>{t.label}</span>
-                      <span style={{ fontSize: px(11), fontWeight: 500, whiteSpace: 'nowrap', opacity: 0.9 }}>{s.edit ? ZONE_NAME[tableZone(t)] : b ? `${b.pax}/${t.seats}` : nx ? `→${hm(nx.start)}` : `${t.seats} ที่`}</span>
+                      <span style={{ fontSize: px(11), fontWeight: 500, whiteSpace: 'nowrap', opacity: 0.9 }}>{s.edit ? ZONE_NAME[tableZone(t)] : b ? `${b.pax}/${store.eff(b).length > 1 ? store.seats(b) : t.seats}` : nx ? `→${hm(nx.start)}` : `${t.seats} ที่`}</span>
                     </div>
                   </div>
                 </div>
+              );
+            })}
+            {merges.map(m => {
+              // Name tag just above the group, so it never hides the table names.
+              const xs = m.ts.map(t => [t.x - tableSize(t).w / 2, t.x + tableSize(t).w / 2]).flat();
+              const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: Math.min(...m.ts.map(t => t.y - tableSize(t).h / 2)) };
+              const st = STATUS[store.disp(m.b).k], now = m.kind === 'now';
+              const names = store.tnames(m.b.date, store.eff(m.b), '+');
+              return (
+                <span key={'tag' + m.b.id} title={`${m.b.name} · ${names}`}
+                  style={{ position: 'absolute', left: mid.x + '%', top: mid.y + '%', transform: `translate(-50%, calc(-100% - ${Math.round(9 * k)}px))`, zIndex: 3, pointerEvents: 'none', display: 'flex', alignItems: 'center', gap: 4, maxWidth: 150 * Math.max(1, k), padding: `${2 * Math.max(1, k)}px ${7 * Math.max(1, k)}px`, borderRadius: 999, whiteSpace: 'nowrap', fontSize: px(10), fontWeight: 600, lineHeight: 1.3,
+                    background: now ? st.fill : '#FFFFFF', color: now ? st.ink : C.ink, border: `1.5px ${now ? 'solid' : 'dashed'} ${now ? '#FFFFFF' : m.kind === 'later' ? LATER.border : C.ink}`, boxShadow: '0 1px 3px rgba(0,0,0,.18)' }}>
+                  <svg width={px(10)} height={px(10)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true" style={{ flex: 'none' }}><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.kind === 'later' ? `${hm(m.b.start)} ` : ''}{m.b.name}</span>
+                  <span style={{ opacity: 0.8, fontWeight: 500 }}>{m.b.pax}/{store.seats(m.b)}</span>
+                </span>
               );
             })}
           </div>
