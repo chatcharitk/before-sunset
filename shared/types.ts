@@ -87,6 +87,8 @@ export interface Holiday {
   menus?: SetMenu[];
   /** Minutes the guest has to pay the deposit before the booking is released. */
   payMin?: number;
+  /** Hide the set menu photo albums from guests (they are shown by default). */
+  hidePhotos?: boolean;
 }
 
 export interface Settings {
@@ -96,7 +98,10 @@ export interface Settings {
   email: { enabled: boolean; events: Record<MailEvent, boolean>; toAdmin: boolean; toGuest: boolean; admins: string[] };
   /** Restaurant's PromptPay: phone number, national / tax ID or e-wallet ID, and the account name guests should see. */
   promptpay: { id: string; name: string };
+  /** Days guests can book online: every day, only event days, or chosen weekdays (0 = Sunday). Event days are always open. */
+  online: BookDays;
 }
+export interface BookDays { mode: 'all' | 'events' | 'week'; week: number[] }
 
 export interface DragState { id: string; rowId: string; mode: 'move' | 'resize'; dm: number; dy: number }
 

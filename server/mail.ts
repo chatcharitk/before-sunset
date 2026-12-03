@@ -40,9 +40,14 @@ function html(b: Booking, tablesText: string, forAdmin: boolean) {
   if (forAdmin) rows.push(['ติดต่อ · Contact', `${b.phone}${b.email ? ' · ' + b.email : ''}${b.contactVia ? ' · ' + b.contactVia : ''}`]);
   if (b.diets.length || b.spice) rows.push(['อาหาร · Food', [...b.diets, b.spice].filter(Boolean).join(', ')]);
   if (b.note) rows.push(['หมายเหตุ · Note', b.note]);
-  const pay = b.status === 'pending' && b.minSpend && !forAdmin
-    ? `<p>กรุณาโอนยอดใช้จ่ายขั้นต่ำ ${baht(b.minSpend)} มาที่ ${esc(VENUE.bank.bank)} · ${esc(VENUE.bank.account)} · เลขที่บัญชี ${esc(VENUE.bank.no)} แล้วส่งสลิปให้ร้านทาง LINE หรือ WhatsApp<br>
-       Please transfer the Minimum Spending of ${baht(b.minSpend)} to ${esc(VENUE.bank.bank)} (Bangkok Bank), account ${esc(VENUE.bank.no)}, and send the slip via LINE or WhatsApp.</p>` : '';
+  const acc = `${esc(VENUE.bank.bank)} · ${esc(VENUE.bank.account)} · เลขที่บัญชี ${esc(VENUE.bank.no)}`;
+  const accEn = `${esc(VENUE.bank.bankEn)}, ${esc(VENUE.bank.account)}, account ${esc(VENUE.bank.no)}`;
+  const pay = b.status === 'pending' && b.minSpend && !forAdmin && VENUE.bank.no
+    ? b.menu
+      ? `<p>กรุณาโอนมัดจำ ${baht(b.minSpend)} มาที่ ${acc} แล้วแนบสลิปในหน้า "การจองของฉัน" ภายในเวลาที่กำหนด · ไม่สามารถยกเลิกและไม่คืนเงินมัดจำ<br>
+       Please transfer the deposit of ${baht(b.minSpend)} to ${accEn}, then attach the slip under "My bookings" in time. Bookings cannot be cancelled; the deposit is non-refundable.</p>`
+      : `<p>กรุณาโอนยอดใช้จ่ายขั้นต่ำ ${baht(b.minSpend)} มาที่ ${acc} แล้วส่งสลิปให้ร้านทาง LINE หรือ WhatsApp<br>
+       Please transfer the Minimum Spending of ${baht(b.minSpend)} to ${accEn}, and send the slip via LINE or WhatsApp.</p>` : '';
   return `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1C1B19;max-width:560px">
     <h2 style="margin:0 0 12px">${esc(VENUE.name)}</h2>
     <table style="border-collapse:collapse;width:100%">${rows.map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#6B6862;vertical-align:top">${esc(k)}</td><td style="padding:6px 0">${esc(v)}</td></tr>`).join('')}</table>

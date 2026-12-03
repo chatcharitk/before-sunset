@@ -1,4 +1,4 @@
-// Deposit for an event booking: PromptPay QR with the amount, the time left to pay, and the payment slip upload.
+// Deposit for an event booking: PromptPay QR (or the bank account to transfer to) with the amount, the time left to pay, and the payment slip upload.
 // Used on the "booking received" step and from "My bookings".
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
@@ -6,30 +6,10 @@ import { api, type PayInfo } from '../api';
 import { C, MONO } from '../lib/constants';
 import { VENUE } from '../../shared/venue';
 import { errText, useLang } from './i18n';
+import { shrink } from '../lib/image';
 
 const baht = (n: number) => '฿' + n.toLocaleString('en-US');
 const btn = { minHeight: 46, borderRadius: 12, fontSize: 14, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, textDecoration: 'none', width: '100%' } as const;
-
-/** Slip photo shrunk to at most 1400 px on the long side, as a JPEG data URL (phone photos are often 5+ MB). */
-function shrink(file: File): Promise<string> {
-  return new Promise((ok, fail) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      const k = Math.min(1, 1400 / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      const g = c.getContext('2d');
-      if (!g) { fail(new Error('canvas')); return; }
-      g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, c.width, c.height);
-      g.drawImage(img, 0, 0, c.width, c.height);
-      ok(c.toDataURL('image/jpeg', 0.82));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('image')); };
-    img.src = url;
-  });
-}
 
 export default function PayPanel({ no, onExpired, onChanged }: { no: string; onExpired: () => void; onChanged?: () => void }) {
   const [lang, t] = useLang();
@@ -40,6 +20,11 @@ export default function PayPanel({ no, onExpired, onChanged }: { no: string; onE
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
   const file = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState(false);
+  const bank = !!VENUE.bank.no;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(VENUE.bank.no.replace(/\D/g, '')); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* no clipboard: the number is on screen */ }
+  };
 
   const load = () => api.payInfo(no).then(setP).catch(x => { if ((x as { status?: number }).status === 401) onExpired(); else setErr(x as Error); });
   useEffect(() => { void load(); }, [no]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -94,9 +79,9 @@ export default function PayPanel({ no, onExpired, onChanged }: { no: string; onE
           <span>{e.by(byTime)}</span><span style={{ fontFamily: MONO }}>{e.left2(Math.floor(left / 60), left % 60)}</span>
         </div>
       )}
-      {p.qr ? (
+      {p.qr || bank ? (
         <>
-          {!p.slip && (
+          {!p.slip && p.qr && (
             <div style={{ display: 'grid', justifyItems: 'center', gap: 8, background: '#FFFFFF', borderRadius: 12, padding: '14px 12px' }}>
               <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: 0.5, color: '#113566' }}>PromptPay · พร้อมเพย์</span>
               {qr ? <img src={qr} alt={`PromptPay QR ${baht(p.due)}`} style={{ width: 220, height: 220, imageRendering: 'pixelated' }} /> : <span style={{ width: 220, height: 220 }} />}
@@ -107,8 +92,25 @@ export default function PayPanel({ no, onExpired, onChanged }: { no: string; onE
               </div>
             </div>
           )}
-          {!p.slip && <span style={{ fontSize: 12, color: '#5B3F86', lineHeight: 1.6 }}>{e.scan}</span>}
-          {!p.slip && qr && <a href={qr} download={`PromptPay-${p.no}.png`} style={{ ...btn, border: `1px solid ${C.line2}`, background: '#FFFFFF', color: C.ink }}>{e.save}</a>}
+          {!p.slip && p.qr && <span style={{ fontSize: 12, color: '#5B3F86', lineHeight: 1.6 }}>{e.scan}</span>}
+          {!p.slip && p.qr && qr && <a href={qr} download={`PromptPay-${p.no}.png`} style={{ ...btn, border: `1px solid ${C.line2}`, background: '#FFFFFF', color: C.ink }}>{e.save}</a>}
+          {!p.slip && !p.qr && bank && (
+            <div style={{ display: 'grid', gap: 10, background: '#FFFFFF', borderRadius: 12, padding: '14px 14px' }}>
+              <span style={{ fontSize: 13, fontWeight: 700 }}>{e.transfer}</span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 12px', fontSize: 13, alignItems: 'center' }}>
+                <span style={{ color: C.muted }}>{t.bank}</span><span style={{ fontWeight: 600 }}>{lang === 'th' ? VENUE.bank.bank : VENUE.bank.bankEn}{VENUE.bank.type ? ` · ${VENUE.bank.type}` : ''}</span>
+                <span style={{ color: C.muted }}>{t.accName}</span><span style={{ fontWeight: 600 }}>{VENUE.bank.account}</span>
+                <span style={{ color: C.muted }}>{t.accNo}</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontFamily: MONO, fontWeight: 700, fontSize: 17, letterSpacing: 0.5 }}>{VENUE.bank.no}</span>
+                  <button type="button" onClick={() => void copy()} style={{ border: `1px solid ${C.line2}`, background: copied ? '#E3EFEA' : '#FFFFFF', color: copied ? '#1E5E57' : C.ink, borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{copied ? '✓ ' + e.copied : e.copy}</button>
+                </span>
+                <span style={{ color: C.muted }}>{e.amount}</span><span style={{ fontFamily: MONO, fontWeight: 700, fontSize: 17 }}>{baht(p.due)}</span>
+                <span style={{ color: C.muted }}>{t.rowNo}</span><span style={{ fontFamily: MONO }}>{p.no}</span>
+              </div>
+              <span style={{ fontSize: 12, color: '#5B3F86', lineHeight: 1.6 }}>{e.transferNote}</span>
+            </div>
+          )}
           <input ref={file} type="file" accept="image/*" onChange={ev => void send(ev.target.files?.[0])} style={{ display: 'none' }} />
           <button type="button" onClick={() => file.current?.click()} disabled={busy}
             style={{ ...btn, border: 0, background: p.slip ? '#FFFFFF' : C.accent, color: p.slip ? C.ink : '#FFFFFF', ...(p.slip ? { border: `1px solid ${C.line2}` } : {}) }}>

@@ -1,10 +1,11 @@
 // All API routes. Deployed as one Vercel Function (api/index.ts) and mounted by Vite in dev.
 import type { Booking, Capacity, MenuPick, Settings, Table, Zone } from '../shared/types.js';
 import {
-  BUFFER, GUEST_DAYS, GUEST_LEAD_MIN, GUEST_SLOTS, STAY, ZONES, addDays, allocate, checkBooking, eventOn, isHoliday, live,
+  BUFFER, GUEST_DAYS, GUEST_LEAD_MIN, guestDayOpen, GUEST_SLOTS, STAY, ZONES, addDays, allocate, checkBooking, eventOn, isHoliday, live,
   menuDeposit, minSpendFor, peakIn, tableNames, tableZone, venueNow, zoneFits, zoneMax, guestCanChange,
 } from '../shared/rules.js';
-import { bookingPatch, dayLayoutBody, guestBookingBody, layoutUpdateBody, loginBody, newLayoutBody, settingsBody, slipBody, staffBookingBody } from '../shared/schemas.js';
+import { bookingPatch, dayLayoutBody, guestBookingBody, layoutUpdateBody, loginBody, menuPhotoBody, newLayoutBody, settingsBody, slipBody, staffBookingBody } from '../shared/schemas.js';
+import { randomBytes } from 'node:crypto';
 import { promptpayId, promptpayPayload } from '../shared/promptpay.js';
 import { checkPassword, clearCookie, isStaff, requireStaff, sessionCookie } from './auth.js';
 import { BOOKING_COLS, dayBookings, dayLayout, db, expireHolds, getSettings, lockDate, nextBookingNo, rateLimit, tx } from './db.js';
@@ -81,8 +82,8 @@ function guestView(b: Booking, tables: Table[]) {
   const sp = b.phone.indexOf(' ');
   return {
     no: b.no, date: b.date, time: b.start, dur: b.dur, pax: b.pax, status: b.status, zone: t ? tableZone(t) : null,
-    minSpend: b.minSpend, paid: !!b.deposit, canCancel: guestCanChange(b, today, now),
-    // Event bookings (set menus, deposit) are changed through the restaurant; they can still be cancelled while unpaid.
+    // Event bookings (set menus, deposit) can't be cancelled (no refunds) and are changed through the restaurant.
+    minSpend: b.minSpend, paid: !!b.deposit, canCancel: !b.menu && guestCanChange(b, today, now),
     canChange: !b.menu && guestCanChange(b, today, now),
     menu: b.menu, payBy: b.payBy, slip: !!b.slipAt,
     name: b.name, cc: sp > 0 ? b.phone.slice(0, sp) : '+66', phone: sp > 0 ? b.phone.slice(sp + 1) : b.phone, email: b.email || '',
@@ -117,7 +118,7 @@ const routes: [string, RegExp, Handler][] = [
     const { today } = venueNow();
     const s = await getSettings(db);
     const events = s.holidays.filter(h => h.date >= today && h.date < addDays(today, GUEST_DAYS) && eventOn(s, h.date)).map(h => ({ date: h.date, name: h.name }));
-    return json({ online: onlineBooking(), events });
+    return json({ online: onlineBooking(), events, days: s.online });
   }],
   ...guestRoutes(requireOnline),
   ['GET', /^public\/availability$/, async (req, _p, url) => {
@@ -125,21 +126,24 @@ const routes: [string, RegExp, Handler][] = [
     const date = url.searchParams.get('date') || '', pax = Number(url.searchParams.get('pax'));
     if (!DATE.test(date) || !Number.isInteger(pax) || pax < 1) throw new HttpError(400, 'invalid date or pax');
     const { today, now } = venueNow();
-    const open = date >= today && date < addDays(today, GUEST_DAYS);
-    if (!open) return json({ date, slots: GUEST_SLOTS.map(t => ({ time: t, ok: false })), fits: true, event: null });
+    const s = await getSettings(db);
+    if (!guestDayOpen(s, date, today)) return json({ date, slots: GUEST_SLOTS.map(t => ({ time: t, ok: false })), fits: true, event: null, closed: true });
     await expireHolds(db, date);
-    const [all, { capacity, tables }, s, excl] = await Promise.all([dayBookings(db, date), dayLayout(db, date), getSettings(db), ownExcl(req, url)]);
+    const [all, { capacity, tables }, excl] = await Promise.all([dayBookings(db, date), dayLayout(db, date), ownExcl(req, url)]);
     const day = all.filter(b => b.id !== excl);
     const free = (t: number, dur: number) => !(date === today && t <= now + GUEST_LEAD_MIN) && peakIn(day, t, t + dur) + pax <= capacity.total && seatable(day, tables, t, pax, s, dur);
     // Can any area ever seat this party online? If not, the page asks the guest to contact the restaurant instead of showing "full".
     const fits = ZONES.some(z => pax <= zoneMax(s, z) && zoneFits(tables, z, pax));
     // Event day: sittings and set menus instead of the usual half-hourly slots.
     const ev = eventOn(s, date);
-    if (ev) return json({ date, slots: [], fits, event: {
-      name: ev.name, detail: ev.detail, payMin: ev.payMin,
-      sittings: ev.sittings.map(x => ({ start: x.start, end: x.end, ok: free(x.start, x.end - x.start) })),
-      menus: ev.menus.map(m => ({ id: m.id, name: m.name, detail: m.detail, price: m.price, deposit: m.deposit })),
-    } });
+    if (ev) {
+      const photos = ev.hidePhotos ? [] : await db.query<{ id: string; menu_id: string }>(`select id, menu_id from menu_photos where menu_id = any($1) order by at, id`, [ev.menus.map(m => m.id)]);
+      return json({ date, slots: [], fits, event: {
+        name: ev.name, detail: ev.detail, payMin: ev.payMin,
+        sittings: ev.sittings.map(x => ({ start: x.start, end: x.end, ok: free(x.start, x.end - x.start) })),
+        menus: ev.menus.map(m => ({ id: m.id, name: m.name, detail: m.detail, price: m.price, deposit: m.deposit, photos: photos.filter(p => p.menu_id === m.id).map(p => p.id) })),
+      } });
+    }
     const slots = GUEST_SLOTS.map(t => ({ time: t, ok: free(t, STAY) }));
     return json({ date, slots, fits, event: null });
   }],
@@ -150,6 +154,7 @@ const routes: [string, RegExp, Handler][] = [
     if (!DATE.test(date) || !Number.isInteger(time) || !Number.isInteger(pax) || pax < 1) throw new HttpError(400, 'invalid date, time or pax');
     await expireHolds(db, date);
     const [all, { tables }, s, excl] = await Promise.all([dayBookings(db, date), dayLayout(db, date), getSettings(db), ownExcl(req, url)]);
+    if (!guestDayOpen(s, date, venueNow().today)) throw new HttpError(400, 'วันที่นี้ไม่เปิดรับจองออนไลน์', 'date');
     const { ev, dur } = slotFor(s, date, time);
     const day = all.filter(b => b.id !== excl);
     const areas = ZONES.map(z => {
@@ -175,10 +180,10 @@ const routes: [string, RegExp, Handler][] = [
     const g = await body(req, guestBookingBody);
     await rateLimit('guest:' + clientIp(req), 8, 60 * 60);
     const { today, now } = venueNow();
-    if (g.date < today || g.date >= addDays(today, GUEST_DAYS)) throw new HttpError(400, 'วันที่นี้ไม่เปิดรับจองออนไลน์', 'date');
     if (g.date === today && g.time <= now + GUEST_LEAD_MIN) throw new HttpError(400, 'เวลานี้ผ่านไปแล้ว กรุณาเลือกเวลาอื่น', 'past');
     const note = [g.occasion !== 'ไม่มี' ? g.occasion : '', g.note].filter(Boolean).join(' · ');
     const s = await getSettings(db);
+    if (!guestDayOpen(s, g.date, today)) throw new HttpError(400, 'วันที่นี้ไม่เปิดรับจองออนไลน์', 'date');
     const { ev, dur } = slotFor(s, g.date, g.time);
     const menu = ev ? pickMenus(ev, g.menus, g.pax) : null;
     const b = await tx(async q => {
@@ -220,10 +225,10 @@ const routes: [string, RegExp, Handler][] = [
     const g = await body(req, guestBookingBody);
     await rateLimit('guest-change:' + me.id, 20, 60 * 60);
     const { today, now } = venueNow();
-    if (g.date < today || g.date >= addDays(today, GUEST_DAYS)) throw new HttpError(400, 'วันที่นี้ไม่เปิดรับจองออนไลน์', 'date');
     if (g.date === today && g.time <= now + GUEST_LEAD_MIN) throw new HttpError(400, 'เวลานี้ผ่านไปแล้ว กรุณาเลือกเวลาอื่น', 'past');
     const note = [g.occasion !== 'ไม่มี' ? g.occasion : '', g.note].filter(Boolean).join(' · ');
     const s = await getSettings(db);
+    if (!guestDayOpen(s, g.date, today)) throw new HttpError(400, 'วันที่นี้ไม่เปิดรับจองออนไลน์', 'date');
     // An event day has its own sittings, set menus and deposit: book it afresh instead of moving a booking onto it.
     if (slotFor(s, g.date, g.time).ev) throw new HttpError(409, 'วันที่นี้เป็นงานพิเศษ กรุณายกเลิกการจองเดิมแล้วจองรอบพิเศษใหม่', 'event');
     const b = await tx(async q => {
@@ -253,7 +258,7 @@ const routes: [string, RegExp, Handler][] = [
     const b = await tx(async q => {
       const [cur] = await q.query<Booking>(`select ${BOOKING_COLS} from bookings where id = $1 and guest_id = $2 for update`, [no, me.id]);
       if (!cur) throw new HttpError(404, 'ไม่พบการจองนี้', 'not-found');
-      if (!guestCanChange(cur, today, now)) throw new HttpError(409, 'การจองนี้ยกเลิกออนไลน์ไม่ได้แล้ว กรุณาติดต่อร้านทาง LINE', 'locked');
+      if (cur.menu || !guestCanChange(cur, today, now)) throw new HttpError(409, 'การจองนี้ยกเลิกออนไลน์ไม่ได้แล้ว กรุณาติดต่อร้านทาง LINE', 'locked');
       const [row] = await q.query<Booking>(`update bookings set status = 'cancelled', tables = '{}', updated_at = now() where id = $1 returning ${BOOKING_COLS}`, [cur.id]);
       return row;
     });
@@ -287,7 +292,35 @@ const routes: [string, RegExp, Handler][] = [
     return json({ ok: true });
   }],
 
+  // Set menu photo (public: guests see it on the booking page). Ids are random and photos never change, so it caches for good.
+  ['GET', /^public\/photos\/([\w-]+)$/, async (_req, [id]) => {
+    const [p] = await db.query<{ ct: string; data: string }>(`select ct, data from menu_photos where id = $1`, [id]);
+    if (!p) throw new HttpError(404, 'not found');
+    return new Response(Buffer.from(p.data, 'base64'), { headers: { 'content-type': p.ct, 'cache-control': 'public, max-age=31536000, immutable' } });
+  }],
+
   // ---------- staff ----------
+  ['GET', /^menu-photos$/, async (req, _p, url) => {
+    requireStaff(req);
+    const ids = (url.searchParams.get('menus') || '').split(',').filter(Boolean).slice(0, 50);
+    const rows = await db.query<{ id: string; menuId: string }>(`select id, menu_id as "menuId" from menu_photos where menu_id = any($1) order by at, id`, [ids]);
+    return json({ photos: rows });
+  }],
+  ['POST', /^menu-photos$/, async req => {
+    requireStaff(req);
+    const { menuId, image } = await body(req, menuPhotoBody);
+    const [{ n }] = await db.query<{ n: number }>(`select count(*)::int as n from menu_photos where menu_id = $1`, [menuId]);
+    if (n >= 20) throw new HttpError(409, 'เซ็ตละไม่เกิน 20 รูป');
+    const [, ct, data] = image.match(/^data:(image\/\w+);base64,(.+)$/)!;
+    const id = 'p_' + randomBytes(9).toString('base64url');
+    await db.query(`insert into menu_photos (id, menu_id, ct, data) values ($1, $2, $3, $4)`, [id, menuId, ct, data]);
+    return json({ id, menuId }, 201);
+  }],
+  ['DELETE', /^menu-photos\/([\w-]+)$/, async (req, [id]) => {
+    requireStaff(req);
+    await db.query(`delete from menu_photos where id = $1`, [id]);
+    return json({ ok: true });
+  }],
   ['GET', /^bookings$/, async (req, _p, url) => {
     requireStaff(req);
     const from = url.searchParams.get('from') || '', to = url.searchParams.get('to') || '';

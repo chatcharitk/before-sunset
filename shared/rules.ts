@@ -1,5 +1,5 @@
 // Booking rules shared by the browser (instant feedback) and the API (authoritative checks).
-import type { Booking, Capacity, MenuPick, PriceTier, Settings, Status, Table, Zone } from './types.js';
+import type { BookDays, Booking, Capacity, MenuPick, PriceTier, Settings, Status, Table, Zone } from './types.js';
 import { FLOORS } from './floor.js';
 
 /** Used for layouts that have no capacity set. */
@@ -155,6 +155,7 @@ export const DEFAULT_SETTINGS: Settings = {
   holidays: [],
   email: { enabled: false, events: { created: true, confirmed: true, changed: true, cancelled: true, other: true }, toAdmin: true, toGuest: true, admins: [] },
   promptpay: { id: '', name: '' },
+  online: { mode: 'all', week: [0, 1, 2, 3, 4, 5, 6] },
 };
 
 /** Settings with any missing parts filled from the defaults. */
@@ -168,7 +169,19 @@ export function withDefaults(s: Partial<Settings> | null | undefined): Settings 
     holidays: (s?.holidays || d.holidays).map(h => (typeof h === 'string' ? { date: h, name: '', detail: '' } : h)).sort((a, b) => a.date.localeCompare(b.date)),
     email: { ...d.email, ...(s?.email || {}), events: { ...d.email.events, ...(s?.email?.events || {}) } },
     promptpay: { ...d.promptpay, ...(s?.promptpay || {}) },
+    online: { ...d.online, ...(s?.online || {}) },
   };
+}
+
+/** Day of the week of a YYYY-MM-DD date, 0 = Sunday. */
+export const weekday = (date: string) => new Date(date + 'T00:00:00Z').getUTCDay();
+/** Is `date` open for online booking by the restaurant's choice of days? Event days are always open. (Ignores the booking window.) */
+export function bookableDay(days: BookDays, date: string, isEvent: boolean) {
+  return isEvent || days.mode === 'all' || (days.mode === 'week' && days.week.includes(weekday(date)));
+}
+/** Can guests book `date` online: within the booking window and on a day the restaurant opened. */
+export function guestDayOpen(s: Settings, date: string, today: string) {
+  return date >= today && date < addDays(today, GUEST_DAYS) && bookableDay(s.online, date, !!eventOn(s, date));
 }
 
 // ---------- event days (sittings, set menus, deposit) ----------

@@ -1,4 +1,4 @@
-import type { Booking, Capacity, Channel, Deposit, Layout, MenuPick, SetMenu, Settings, Status, Zone } from './types';
+import type { BookDays, Booking, Capacity, Channel, Deposit, Layout, MenuPick, SetMenu, Settings, Status, Zone } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code?: string) { super(message); }
@@ -50,7 +50,7 @@ export interface MyBooking {
 }
 export interface GuestAreas { tables: GuestTable[]; areas: GuestArea[]; holiday: boolean; event: boolean }
 /** An event day on the guest page: its sittings (free for this party or not) and set menus. */
-export interface GuestEvent { name: string; detail: string; payMin: number; sittings: { start: number; end: number; ok: boolean }[]; menus: SetMenu[] }
+export interface GuestEvent { name: string; detail: string; payMin: number; sittings: { start: number; end: number; ok: boolean }[]; menus: (SetMenu & { photos: string[] })[] }
 /** Deposit of an event booking: amount, deadline, PromptPay QR payload (null = pay through the restaurant) and slip. */
 export interface PayInfo {
   no: string; date: string; time: number; dur: number; pax: number; status: string; due: number | null; paid: boolean;
@@ -80,7 +80,7 @@ export const api = {
   saveSettings: (s: Settings) => req<{ settings: Settings }>('PUT', 'settings', s),
   setDayLayout: (date: string, layoutId: string) => req<{ ok: true }>('PUT', `day-layouts/${date}`, { layoutId }),
 
-  publicConfig: () => req<{ online: boolean; events: { date: string; name: string }[] }>('GET', 'public/config'),
+  publicConfig: () => req<{ online: boolean; events: { date: string; name: string }[]; days?: BookDays }>('GET', 'public/config'),
   me: () => req<{ guest: GuestMe | null; line: boolean }>('GET', 'public/me'),
   signup: (email: string, password: string) => req<{ ok: true }>('POST', 'public/signup', { email, password }),
   guestLogin: (email: string, password: string) => req<{ ok: true }>('POST', 'public/login', { email, password }),
@@ -94,6 +94,9 @@ export const api = {
   cancelMine: (no: string) => req<{ ok: true }>('POST', `public/my-bookings/${encodeURIComponent(no)}/cancel`),
   guestBook: (g: unknown) => req<Booked>('POST', 'public/bookings', g),
   payInfo: (no: string) => req<PayInfo>('GET', `public/my-bookings/${encodeURIComponent(no)}/pay`),
+  menuPhotos: (menus: string[]) => req<{ photos: { id: string; menuId: string }[] }>('GET', `menu-photos?menus=${menus.map(encodeURIComponent).join(',')}`),
+  addMenuPhoto: (menuId: string, image: string) => req<{ id: string; menuId: string }>('POST', 'menu-photos', { menuId, image }),
+  deleteMenuPhoto: (id: string) => req<{ ok: true }>('DELETE', `menu-photos/${encodeURIComponent(id)}`),
   sendSlip: (no: string, image: string) => req<{ ok: true }>('POST', `public/my-bookings/${encodeURIComponent(no)}/slip`, { image }),
   slip: (id: string) => req<{ image: string; at: string }>('GET', `bookings/${encodeURIComponent(id)}/slip`),
 };

@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Holiday, MailEvent, SetMenu, Settings as S, Sitting, Zone } from '../types';
 import { addD, clock, fmtDLong } from '../lib/time';
 import { store, useApp } from '../store';
 import { C, MONO } from '../lib/constants';
-import { CLOSE, DEFAULT_SETTINGS, OPEN, PAY_MIN, ZONES, ZONE_NAME, hm } from '../../shared/rules';
+import { CLOSE, DEFAULT_SETTINGS, GUEST_DAYS, OPEN, PAY_MIN, ZONES, ZONE_NAME, hm } from '../../shared/rules';
 import { promptpayId } from '../../shared/promptpay';
+import { VENUE } from '../../shared/venue';
+import { api } from '../api';
+import { photoUrl, shrink } from '../lib/image';
 
 const card = { display: 'grid', gap: 12, background: '#FFFFFF', border: `1px solid ${C.line}`, borderRadius: 16, padding: 22 } as const;
 const num = { width: 90, border: `1px solid ${C.line2}`, borderRadius: 8, padding: '7px 8px', fontFamily: MONO, fontSize: 13 } as const;
@@ -19,6 +22,44 @@ const TIMES = (() => { const a: number[] = []; for (let t = OPEN; t <= CLOSE; t 
 const timeLabel = (t: number) => hm(t) + (t >= 1440 ? ' (หลังเที่ยงคืน)' : '');
 const small = { border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer' } as const;
 const newId = () => 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+
+/** Photo album of one set menu. Photos are saved as soon as they are uploaded (no need to press save). */
+function MenuPhotos({ menuId, name }: { menuId: string; name: string }) {
+  const [ids, setIds] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState('');
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(() => { api.menuPhotos([menuId]).then(r => setIds(r.photos.map(p => p.id))).catch(() => setIds([])); }, [menuId]);
+  const add = async (files: FileList | null) => {
+    const list = [...(files || [])].slice(0, Math.max(0, 20 - (ids?.length ?? 0)));
+    for (let i = 0; i < list.length; i++) {
+      setBusy(`กำลังอัปโหลด ${i + 1}/${list.length}…`);
+      try {
+        const r = await api.addMenuPhoto(menuId, await shrink(list[i], 1600, 0.85));
+        setIds(x => [...(x || []), r.id]);
+      } catch (e) { window.alert(`อัปโหลดรูปไม่สำเร็จ: ${(e as Error).message}`); break; }
+    }
+    setBusy('');
+    if (file.current) file.current.value = '';
+  };
+  const del = async (id: string) => {
+    if (!window.confirm('ลบรูปนี้? (ลบทันที)')) return;
+    try { await api.deleteMenuPhoto(id); setIds(x => (x || []).filter(y => y !== id)); } catch (e) { window.alert((e as Error).message); }
+  };
+  if (!ids) return null;
+  return (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+      {ids.map((id, i) => (
+        <span key={id} style={{ position: 'relative', width: 64, height: 64, borderRadius: 6, overflow: 'hidden', background: C.bg }}>
+          <a href={photoUrl(id)} target="_blank" rel="noreferrer"><img src={photoUrl(id)} alt={`${name} ${i + 1}`} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} /></a>
+          <button onClick={() => void del(id)} aria-label={`ลบรูป ${i + 1}`} style={{ position: 'absolute', top: 2, right: 2, width: 20, height: 20, borderRadius: 10, border: 0, background: 'rgba(16,15,13,.7)', color: '#FFFFFF', fontSize: 11, lineHeight: 1, cursor: 'pointer' }}>✕</button>
+        </span>
+      ))}
+      <input ref={file} type="file" accept="image/*" multiple onChange={e => void add(e.target.files)} style={{ display: 'none' }} />
+      {ids.length < 20 && <button onClick={() => file.current?.click()} disabled={!!busy} style={{ ...small, height: 64, minWidth: 64 }}>{busy || '📷 + รูป'}</button>}
+      <span style={{ fontSize: 11, color: C.muted }}>{ids.length ? `${ids.length}/20 รูป · ` : ''}บันทึกทันทีที่อัปโหลด</span>
+    </div>
+  );
+}
 
 /** Event set-up on a festival day: sittings, set menus (price and deposit per set) and the time guests get to pay. */
 function EventSetup({ h, set }: { h: Holiday; set: (p: Partial<Holiday>) => void }) {
@@ -37,7 +78,7 @@ function EventSetup({ h, set }: { h: Holiday; set: (p: Partial<Holiday>) => void
         <span style={{ fontSize: 13, fontWeight: 600, color: '#6B4A12' }}>★ จองรอบพิเศษ</span>
         <button onClick={() => window.confirm('ปิดการจองรอบพิเศษของวันนี้? (รอบและเซ็ตเมนูจะถูกลบ)') && set({ sittings: [], menus: [] })} style={{ ...small, border: 0, background: 'transparent', color: C.danger }}>ปิดการจองรอบพิเศษ</button>
       </div>
-      <span style={{ fontSize: 12, color: C.muted, marginTop: -6, lineHeight: 1.5 }}>วันนี้ลูกค้าจองออนไลน์ได้เฉพาะรอบด้านล่าง เลือกเซ็ตเมนูท่านละ 1 เซ็ต และชำระมัดจำผ่าน PromptPay QR (ตั้งเลข PromptPay ด้านล่าง)</span>
+      <span style={{ fontSize: 12, color: C.muted, marginTop: -6, lineHeight: 1.5 }}>วันนี้ลูกค้าจองออนไลน์ได้เฉพาะรอบด้านล่าง เลือกเซ็ตเมนูท่านละ 1 เซ็ต แล้วโอนมัดจำเข้าบัญชีร้านและแนบสลิป (ถ้าตั้ง PromptPay ด้านล่าง ลูกค้าจะเห็น QR แทนเลขบัญชี) · ลูกค้าต้องยอมรับเงื่อนไข (ยกเลิกไม่ได้ ไม่คืนมัดจำ) ก่อนส่งการจอง</span>
 
       <div style={{ display: 'grid', gap: 6 }}>
         <span style={{ fontSize: 12, fontWeight: 600 }}>รอบ</span>
@@ -70,9 +111,14 @@ function EventSetup({ h, set }: { h: Holiday; set: (p: Partial<Holiday>) => void
             </div>
             <textarea value={m.detail} onChange={e => menu(i, { detail: e.target.value })} placeholder="รายการอาหารในเซ็ต (ลูกค้าเห็น)" maxLength={500} rows={2} aria-label="รายละเอียดเซ็ต"
               style={{ ...num, width: '100%', fontFamily: 'inherit', resize: 'vertical', lineHeight: 1.5 }} />
+            <MenuPhotos menuId={m.id} name={m.name} />
           </div>
         ))}
         <button onClick={() => set({ menus: [...menus, { id: newId(), name: '', detail: '', price: 0, deposit: 0 }] })} style={{ ...small, justifySelf: 'start' }}>+ เพิ่มเซ็ตเมนู</button>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, cursor: 'pointer' }}>
+          <input type="checkbox" checked={!h.hidePhotos} onChange={e => set({ hidePhotos: !e.target.checked })} />
+          แสดงรูปเมนูให้ลูกค้าเห็น <span style={{ color: C.muted }}>(ลูกค้ากด "ดูรูปเมนู" เพื่อเปิด / ซ่อนรูปเอง · กดบันทึกด้านล่างเมื่อเปลี่ยน)</span>
+        </label>
       </div>
 
       <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>ลูกค้าต้องชำระมัดจำภายใน
@@ -91,6 +137,7 @@ export default function Settings() {
   const [s, setS] = useState<S>(() => structuredClone(app.settings ?? DEFAULT_SETTINGS));
   const [day, setDay] = useState('');
   const [dayName, setDayName] = useState('');
+  const [showMin, setShowMin] = useState(false);
   const dup = !!day && s.holidays.some(h => h.date === day);
   const addDay = () => {
     if (!day || dup) return;
@@ -110,6 +157,31 @@ export default function Settings() {
       <div style={{ maxWidth: 820, margin: '0 auto', display: 'grid', gap: 18 }}>
         <span style={{ fontWeight: 600, fontSize: 26 }}>ตั้งค่า</span>
         <div style={card}>
+          <span style={{ fontWeight: 600 }}>วันที่เปิดให้ลูกค้าจองออนไลน์</span>
+          {([['events', 'เฉพาะวันงานพิเศษ (เช่น ปีใหม่)', 'ลูกค้าจองได้เฉพาะวันที่ตั้ง "จองรอบพิเศษ" ไว้ในวันหยุด / เทศกาลด้านล่าง'],
+            ['week', 'เลือกวันในสัปดาห์', 'วันงานพิเศษเปิดจองเสมอ'],
+            ['all', 'ทุกวัน', `จองล่วงหน้าได้ ${GUEST_DAYS} วัน`]] as const).map(([m, label, note]) => (
+            <label key={m} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13, cursor: 'pointer' }}>
+              <input type="radio" name="online-days" checked={s.online.mode === m} onChange={() => setS(x => ({ ...x, online: { ...x.online, mode: m } }))} style={{ marginTop: 3 }} />
+              <span style={{ display: 'grid', gap: 2 }}><span style={{ fontWeight: s.online.mode === m ? 600 : 400 }}>{label}</span><span style={{ fontSize: 12, color: C.muted }}>{note}</span></span>
+            </label>
+          ))}
+          {s.online.mode === 'week' && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingLeft: 24 }}>
+              {['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map((w, i) => {
+                const on = s.online.week.includes(i);
+                return <button key={w} onClick={() => setS(x => ({ ...x, online: { ...x.online, week: on ? x.online.week.filter(d => d !== i) : [...x.online.week, i].sort() } }))} aria-pressed={on}
+                  style={{ ...small, minWidth: 44, fontWeight: 600, background: on ? C.ink : '#FFFFFF', color: on ? '#FFFFFF' : C.ink, borderColor: on ? C.ink : C.line2 }}>{w}</button>;
+              })}
+              {!s.online.week.length && <span style={{ fontSize: 12, color: C.danger, alignSelf: 'center' }}>ยังไม่ได้เลือกวัน — เปิดจองเฉพาะวันงานพิเศษ</span>}
+            </div>
+          )}
+          {s.online.mode !== 'all' && !s.holidays.some(h => h.date >= clock.today && h.sittings?.length && h.menus?.length) && (s.online.mode === 'events' || !s.online.week.length) &&
+            <span style={{ fontSize: 12, color: '#9A6A16' }}>ตอนนี้ยังไม่มีวันงานพิเศษที่ตั้งรอบและเซ็ตเมนูไว้ — ลูกค้าจะยังจองออนไลน์ไม่ได้</span>}
+        </div>
+        {s.online.mode === 'events' && !showMin ? (
+          <button onClick={() => setShowMin(true)} style={{ ...small, justifySelf: 'start', color: C.muted }}>ยอดใช้จ่ายขั้นต่ำ (Minimum Spending) ซ่อนไว้ เพราะเปิดจองเฉพาะงานพิเศษ · แสดง</button>
+        ) : <div style={card}>
           <span style={{ fontWeight: 600 }}>ยอดใช้จ่ายขั้นต่ำ (Minimum Spending) · บาท</span>
           {ZONES.map(z => (
             <div key={z} style={{ display: 'grid', gap: 6 }}>
@@ -128,7 +200,7 @@ export default function Settings() {
             </div>
           ))}
           <span style={{ fontSize: 11, color: C.faint }}>จำนวนคนสูงสุดของขั้นสุดท้าย = จำนวนที่รับจองออนไลน์ได้สูงสุดในโซนนั้น · ยอด 0 = ไม่มียอดขั้นต่ำ (ยืนยันการจองทันที)</span>
-        </div>
+        </div>}
 
         <div style={card}>
           <div style={{ display: 'grid', gap: 4 }}>
@@ -182,7 +254,7 @@ export default function Settings() {
             </label>
           </div>
           {s.promptpay.id && !promptpayId(s.promptpay.id) && <span style={{ fontSize: 12, color: C.danger }}>ใส่เบอร์มือถือ 10 หลัก เลขบัตรประชาชน / เลขผู้เสียภาษี 13 หลัก หรือ e-Wallet 15 หลัก</span>}
-          {!s.promptpay.id && s.holidays.some(h => h.sittings?.length) && <span style={{ fontSize: 12, color: '#9A6A16' }}>ยังไม่ได้ตั้ง PromptPay — ลูกค้างานพิเศษจะเห็นข้อความให้ติดต่อร้านทาง LINE เพื่อชำระแทน QR</span>}
+          {!s.promptpay.id && s.holidays.some(h => h.sittings?.length) && <span style={{ fontSize: 12, color: '#9A6A16' }}>{`ยังไม่ได้ตั้ง PromptPay — ลูกค้างานพิเศษจะเห็นเลขบัญชี ${VENUE.bank.bank} ${VENUE.bank.no} (${VENUE.bank.account}) ให้โอนแล้วแนบสลิปแทน QR`}</span>}
         </div>
 
         <div style={card}>

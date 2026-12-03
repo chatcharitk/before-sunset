@@ -1,13 +1,14 @@
 // Public booking flow (served at /book). Talks only to the public API; never sees other guests' data.
 // Wording comes from ./i18n (Thai, English, Chinese); stored values stay in Thai for the staff.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { GuestState, Zone } from '../types';
+import type { BookDays, GuestState, Zone } from '../types';
 import { api, type GuestArea, type GuestAreas, type GuestEvent, type GuestMe, type MyBooking, type Slot } from '../api';
 import PayPanel from './PayPanel';
 import MyBookings from './MyBookings';
 import { C, MONO, chip } from '../lib/constants';
-import { GUEST_DAYS, GUEST_LEAD_MIN, GUEST_MAX_PAX, GUEST_SLOTS, ONLINE_LAST, ONLINE_OPEN, STAY, ZONES, ZONE_COLOR, menuDeposit, menuTotal } from '../../shared/rules';
-import { DIET_OPTIONS, VENUE, ZONE_PHOTOS } from '../../shared/venue';
+import { GUEST_DAYS, GUEST_LEAD_MIN, GUEST_MAX_PAX, GUEST_SLOTS, ONLINE_LAST, ONLINE_OPEN, STAY, ZONES, ZONE_COLOR, bookableDay, menuDeposit, menuTotal } from '../../shared/rules';
+import { DIET_OPTIONS, EVENT_TERMS, EVENT_TERMS_EN, EVENT_TERMS_ZH, VENUE, ZONE_PHOTOS } from '../../shared/venue';
+import { photoUrl } from '../lib/image';
 import { addD, clock, hm } from '../lib/time';
 import MonthCalendar from '../components/MonthCalendar';
 import VenueArt from './VenueArt';
@@ -77,10 +78,14 @@ function downloadIcs(t: Dict, no: string, date: string, time: number, pax: numbe
 }
 
 /** Full-screen photos of the view from an area; swipe sideways between them. */
-function ViewPhotos({ zone, t, onClose }: { zone: Zone; t: Dict; onClose: () => void }) {
-  const photos = ZONE_PHOTOS[zone];
-  const [i, setI] = useState(0);
+/** Full-screen photos, swiped sideways: an area's view (`zone`) or a set menu album (`menu`). */
+function ViewPhotos({ zone, menu, t, onClose }: { zone?: Zone; menu?: { name: string; photos: string[]; start: number }; t: Dict; onClose: () => void }) {
+  const photos = menu ? menu.photos.map(photoUrl) : ZONE_PHOTOS[zone!];
+  const title = menu ? menu.name : t.viewOf(t.zoneName[zone!]);
+  const [i, setI] = useState(menu?.start ?? 0);
   const strip = useRef<HTMLDivElement>(null);
+  // Album opened at a given photo: jump there before the first paint.
+  useEffect(() => { const el = strip.current; if (el && menu?.start) el.scrollLeft = menu.start * el.clientWidth; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const goTo = (j: number) => { const el = strip.current; if (el) el.scrollTo({ left: Math.max(0, Math.min(photos.length - 1, j)) * el.clientWidth, behavior: 'smooth' }); };
   const at = useRef(0); at.current = i;
   useEffect(() => {
@@ -93,11 +98,11 @@ function ViewPhotos({ zone, t, onClose }: { zone: Zone; t: Dict; onClose: () => 
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
   return (
-    <div role="dialog" aria-modal="true" aria-label={t.viewOf(t.zoneName[zone])} onClick={onClose}
+    <div role="dialog" aria-modal="true" aria-label={title} onClick={onClose}
       style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(16,15,13,.94)', display: 'flex', flexDirection: 'column', color: '#FFFFFF' }}>
       <div onClick={e => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', paddingTop: 'calc(14px + env(safe-area-inset-top))' }}>
-        <span style={{ width: 10, height: 10, borderRadius: 5, background: ZONE_COLOR[zone] }} />
-        <span style={{ flex: 1, fontSize: 15, fontWeight: 600 }}>{t.viewOf(t.zoneName[zone])}</span>
+        {zone && <span style={{ width: 10, height: 10, borderRadius: 5, background: ZONE_COLOR[zone] }} />}
+        <span style={{ flex: 1, fontSize: 15, fontWeight: 600 }}>{title}{menu && photos.length > 1 ? ` · ${i + 1}/${photos.length}` : ''}</span>
         <button type="button" onClick={onClose} aria-label={t.close} style={{ width: 40, height: 40, borderRadius: 20, border: 0, background: 'rgba(255,255,255,.14)', color: '#FFFFFF', fontSize: 20, cursor: 'pointer' }}>×</button>
       </div>
       {photos.length ? (
@@ -107,7 +112,7 @@ function ViewPhotos({ zone, t, onClose }: { zone: Zone; t: Dict; onClose: () => 
             style={{ flex: 1, minWidth: 0, display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', scrollbarWidth: 'none' }}>
             {photos.map(src => (
               <div key={src} style={{ flex: '0 0 100%', scrollSnapAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 12px' }}>
-                <img src={src} alt={t.viewOf(t.zoneName[zone])} draggable={false} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 10 }} />
+                <img src={src} alt={title} draggable={false} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 10 }} />
               </div>
             ))}
           </div>
@@ -124,7 +129,7 @@ function ViewPhotos({ zone, t, onClose }: { zone: Zone; t: Dict; onClose: () => 
       ) : (
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
           <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 420, aspectRatio: '4 / 3', borderRadius: 16, background: 'linear-gradient(180deg,#F2B880 0%,#E58F6B 45%,#7E6A8F 100%)', display: 'grid', alignContent: 'end', padding: 20, gap: 6, textAlign: 'left' }}>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>{t.zoneName[zone]}</span>
+            <span style={{ fontSize: 13, fontWeight: 600 }}>{title}</span>
             <span style={{ fontSize: 13, opacity: 0.9, lineHeight: 1.5 }}>{t.photoSoon}</span>
           </div>
         </div>
@@ -144,12 +149,31 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
   const [ev, setEv] = useState<GuestEvent | null>(null);
   /** Upcoming event days, for the banner on step 1. */
   const [events, setEvents] = useState<{ date: string; name: string }[]>([]);
-  useEffect(() => { api.publicConfig().then(c => setEvents(c.events || [])).catch(() => {}); }, []);
+  /** Days the restaurant opened for online booking (event days are always open). Null until loaded. */
+  const [days, setDays] = useState<BookDays | null>(null);
+  const closedDay = (d: string, list = events, rule = days) => !!rule && !bookableDay(rule, d, list.some(e => e.date === d));
+  /** Open days in the booking window, in order. */
+  const openDays = (list = events, rule = days) => Array.from({ length: GUEST_DAYS }, (_, i) => addD(clock.today, i)).filter(d => d >= firstDay() && !closedDay(d, list, rule));
+  useEffect(() => {
+    api.publicConfig().then(c => {
+      const list = c.events || [], rule = c.days || { mode: 'all' as const, week: [0, 1, 2, 3, 4, 5, 6] };
+      setEvents(list); setDays(rule);
+      // Today isn't open: start on the first day that is (e.g. the next event day).
+      const first = openDays(list, rule)[0];
+      if (first) setGState(x => (x.step === 1 && closedDay(x.date, list, rule) ? { ...x, date: first, time: null, end: null, menus: {} } : x));
+    }).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [info, setInfo] = useState<GuestAreas | null>(null);
   /** Area the plan is zoomed to (can be a full one, just to look); `seq` re-centres on a repeat tap. */
   const [focus, setFocusS] = useState<{ z: Zone | null; seq: number }>({ z: null, seq: 0 });
   const setFocus = (z: Zone | null) => setFocusS(f => ({ z, seq: f.seq + 1 }));
   const [photos, setPhotos] = useState<Zone | null>(null);
+  // Set menu photos: which menus show their strip, and the album open full screen.
+  const [shown, setShown] = useState<Record<string, boolean>>({});
+  const [album, setAlbum] = useState<{ name: string; photos: string[]; start: number } | null>(null);
+  // Event bookings: the terms sheet shown after "Send booking", and whether the guest ticked "I accept".
+  const [terms, setTerms] = useState(false);
+  const [termsOk, setTermsOk] = useState(false);
   const [heroOk, setHeroOk] = useState(true);
   const [honeypot, setHoneypot] = useState('');
   /** Country picked for the phone number (two share +1, so the code alone isn't enough). */
@@ -213,12 +237,12 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
   const whyLong = (a: GuestArea) => a.why === 'max' ? t.whyLong.max(a.max) : a.why === 'min' ? t.whyLong.min(a.min) : a.why === 'size' ? t.whyLong.size(g.pax) : t.whyLong.full(g.pax);
   const go = (step: GuestState['step'], extra: Partial<GuestState> = {}) => { setErr(null); setGState(x => ({ ...x, ...extra, step })); };
 
-  const submit = async () => {
-    setErr(null);
+  const submit = async (agree = g.agree) => {
+    setErr(null); setTerms(false);
     setGState(x => ({ ...x, submitting: true }));
     try {
       const body = { date: g.date, time: g.time, pax: g.pax, zone: g.zone, first: g.first, last: g.last, cc: g.cc, phone: g.phone, email: g.email,
-        contact: g.contact, occasion: g.occasion, diets: g.diets, spice: g.spice, note: g.note, agree: g.agree, website: honeypot,
+        contact: g.contact, occasion: g.occasion, diets: g.diets, spice: g.spice, note: g.note, agree, website: honeypot,
         ...(ev ? { menus: picks.map(m => ({ id: m.id, qty: m.qty })) } : {}) };
       const r = editing ? await api.changeMine(editing.no, body) : await api.guestBook(body);
       setGState(x => ({ ...x, step: 4, no: r.no, minSpend: r.status === 'pending' ? r.minSpend : null, submitting: false }));
@@ -233,10 +257,10 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
 
   // Email is optional; when typed it must look like an address.
   const emailOk = !g.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(g.email.trim());
-  const v3 = !!g.first.trim() && g.phone.replace(/\D/g, '').length >= 6 && emailOk && g.agree && (!ev || setsLeft === 0);
+  const v3 = !!g.first.trim() && g.phone.replace(/\D/g, '').length >= 6 && emailOk && (ev ? setsLeft === 0 : g.agree);
   let btn = { label: t.nextZone, on: g.time != null, act: () => { setFocusS({ z: editing ? g.zone : null, seq: 0 }); go(2, editing ? {} : { zone: null }); } };
   if (g.step === 2) btn = { label: zone ? t.nextBook(t.zoneName[zone]) : t.chooseZone, on: !!area?.ok, act: () => go(3) };
-  if (g.step === 3) btn = { label: g.submitting ? t.sending : editing ? t.mine.save : t.send, on: v3 && !g.submitting, act: () => { void submit(); } };
+  if (g.step === 3) btn = { label: g.submitting ? t.sending : editing ? t.mine.save : t.send, on: v3 && !g.submitting, act: () => { if (ev && !editing) { setTermsOk(false); setTerms(true); } else void submit(); } };
   if (g.step === 4) btn = editing
     ? { label: t.mine.back, on: true, act: () => { setEditing(null); setGState(blankG(me)); setView('mine'); } }
     : { label: t.again, on: true, act: () => { setErr(null); setGState(blankG({ ...me, first: g.first, last: g.last, cc: g.cc, phone: g.phone })); } };
@@ -339,7 +363,8 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                 <span style={h}>{t.date}</span>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>{t.fmtDLong(g.date)}</span>
               </div>
-              <MonthCalendar large labels={t.cal} value={g.date} min={firstDay()} max={addD(clock.today, GUEST_DAYS - 1)}
+              {days && !openDays().length && adminNote(t.noDays)}
+              <MonthCalendar large labels={t.cal} value={g.date} min={firstDay()} max={addD(clock.today, GUEST_DAYS - 1)} off={d => closedDay(d)}
                 onChange={d => setGState(x => ({ ...x, date: d, time: null, end: null, menus: {} }))} />
               <span style={{ fontSize: 12, color: C.muted }}>{t.advance(t.fmtDLong(addD(clock.today, GUEST_DAYS - 1)))}</span>
             </Section>
@@ -467,18 +492,34 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                 {ev.menus.map(m => {
                   const q = g.menus[m.id] || 0;
                   return (
-                    <div key={m.id} style={{ display: 'flex', gap: 12, alignItems: 'center', border: `${q ? 2 : 1}px solid ${q ? C.accent : C.line}`, borderRadius: 14, padding: q ? '11px 13px' : '12px 14px', background: '#FFFFFF' }}>
+                    <div key={m.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', border: `${q ? 2 : 1}px solid ${q ? C.accent : C.line}`, borderRadius: 14, padding: q ? '11px 13px' : '12px 14px', background: '#FFFFFF' }}>
                       <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: 3 }}>
                         <span style={{ fontSize: 15, fontWeight: 600 }}>{m.name}</span>
                         {m.detail && <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{m.detail}</span>}
                         <span style={{ fontSize: 13 }}><b style={{ fontFamily: MONO }}>{baht(m.price)}</b> <span style={{ color: C.muted }}>{t.ev.perSet}</span></span>
                         {m.deposit > 0 && <span style={{ fontSize: 12, color: '#5B3F86' }}>{t.ev.depositPer(baht(m.deposit))}</span>}
+                        {m.photos.length > 0 && (
+                          <button type="button" onClick={() => setShown(x => ({ ...x, [m.id]: !x[m.id] }))} aria-expanded={!!shown[m.id]}
+                            style={{ justifySelf: 'start', marginTop: 2, border: `1px solid ${C.line2}`, background: shown[m.id] ? C.bg : '#FFFFFF', color: C.ink, borderRadius: 16, padding: '5px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                            {shown[m.id] ? '▴ ' + t.ev.hidePhotos : '📷 ' + t.ev.photos(m.photos.length)}
+                          </button>
+                        )}
                       </span>
                       <span style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
                         <button type="button" onClick={() => setQty(m.id, -1)} disabled={!q} aria-label={`${t.less} ${m.name}`} style={{ ...round, width: 38, height: 38, opacity: q ? 1 : 0.35 }}>−</button>
                         <span style={{ fontWeight: 600, fontSize: 18, minWidth: 18, textAlign: 'center' }}>{q}</span>
                         <button type="button" onClick={() => setQty(m.id, 1)} disabled={setsLeft <= 0} aria-label={`${t.more} ${m.name}`} style={{ ...round, width: 38, height: 38, opacity: setsLeft > 0 ? 1 : 0.35 }}>+</button>
                       </span>
+                      {shown[m.id] && m.photos.length > 0 && (
+                        <div style={{ flex: '1 0 100%', display: 'flex', gap: 8, overflowX: 'auto', scrollSnapType: 'x proximity', paddingBottom: 2 }}>
+                          {m.photos.map((id, j) => (
+                            <button key={id} type="button" onClick={() => setAlbum({ name: m.name, photos: m.photos, start: j })} aria-label={`${m.name} ${j + 1}/${m.photos.length}`}
+                              style={{ flex: 'none', width: 132, height: 132, padding: 0, border: 0, borderRadius: 10, overflow: 'hidden', background: C.bg, cursor: 'zoom-in', scrollSnapAlign: 'start' }}>
+                              <img src={photoUrl(id)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -536,7 +577,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
             <label style={lbl}>{t.requests}
               <textarea value={g.note} onChange={e => setG('note', e.target.value)} rows={3} maxLength={500} placeholder={t.requestsPh} style={{ border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 12, padding: '12px 14px', fontSize: 15, resize: 'none', color: C.ink }} />
             </label>
-            <button onClick={() => setG('agree', !g.agree)} aria-pressed={g.agree}
+            {!ev && <button onClick={() => setG('agree', !g.agree)} aria-pressed={g.agree}
               style={{ display: 'flex', gap: 12, alignItems: 'flex-start', textAlign: 'left', border: `1px solid ${C.line2}`, borderRadius: 12, background: C.bg, padding: 14, cursor: 'pointer', color: C.ink }}>
               <span style={{ flex: 'none', width: 22, height: 22, borderRadius: 6, border: `1.5px solid ${C.ink}`, background: g.agree ? C.ink : '#FFFFFF', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13 }}>{g.agree ? '✓' : ''}</span>
               <span style={{ fontSize: 13, lineHeight: 1.6 }}>
@@ -544,7 +585,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                 <ul style={{ margin: '4px 0', paddingLeft: 18 }}>{t.terms.map(x => <li key={x}>{x}</li>)}</ul>
                 {t.consent}
               </span>
-            </button>
+            </button>}
           </>
         )}
 
@@ -567,7 +608,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
               <div style={{ display: 'grid', gap: 8, background: '#EBE3F4', borderRadius: 14, padding: 16 }}>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>{t.pay} <span style={{ fontFamily: MONO }}>{baht(g.minSpend)}</span></span>
                 <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 12px', fontSize: 13 }}>
-                  <span style={{ color: C.muted }}>{t.bank}</span><span>{VENUE.bank.bank} · {VENUE.bank.type}</span>
+                  <span style={{ color: C.muted }}>{t.bank}</span><span>{lang === 'th' ? VENUE.bank.bank : VENUE.bank.bankEn}{VENUE.bank.type ? ` · ${VENUE.bank.type}` : ''}</span>
                   <span style={{ color: C.muted }}>{t.accName}</span><span>{VENUE.bank.account}</span>
                   <span style={{ color: C.muted }}>{t.accNo}</span><span style={{ fontFamily: MONO, fontWeight: 600 }}>{VENUE.bank.no}</span>
                 </div>
@@ -599,6 +640,39 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
           style={{ border: 0, borderRadius: 14, minHeight: 52, fontSize: 15, fontWeight: 600, cursor: btn.on ? 'pointer' : 'not-allowed', background: btn.on ? (g.step === 4 ? C.ink : C.accent) : C.disabled, color: '#FFFFFF' }}>{btn.label}</button>
       </div>
       {photos && <ViewPhotos zone={photos} t={t} onClose={() => setPhotos(null)} />}
+      {album && <ViewPhotos menu={album} t={t} onClose={() => setAlbum(null)} />}
+      {terms && ev && (
+        <div role="dialog" aria-modal="true" aria-label={t.ev.termsHead} onClick={() => setTerms(false)}
+          style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(16,15,13,.55)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 480, maxHeight: '88dvh', display: 'flex', flexDirection: 'column', background: '#FFFFFF', borderRadius: '18px 18px 0 0', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+            <div style={{ flex: 'none', display: 'grid', gap: 4, padding: '18px 20px 10px' }}>
+              <span style={{ fontSize: 19, fontWeight: 700 }}>{t.ev.termsHead}</span>
+              <span style={{ fontSize: 12, color: C.muted }}>{ev.name} · {t.fmtD(g.date)}{g.time != null && end != null ? ` · ${hm(g.time)}–${hm(end)}` : ''} · {t.ev.rowDeposit} {deposit ? baht(deposit) : t.ev.noDeposit}</span>
+            </div>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 20px 12px', fontSize: 13, lineHeight: 1.65 }}>
+              <span style={{ color: C.muted }}>{t.ev.termsIntro}</span>
+              <ol style={{ margin: '8px 0 0', paddingLeft: 20, display: 'grid', gap: 6 }}>
+                {(lang === 'th' ? EVENT_TERMS : lang === 'zh' ? EVENT_TERMS_ZH : EVENT_TERMS_EN)(ev.payMin).map((x, j) => (
+                  <li key={j} style={j === 2 ? { fontWeight: 700, color: C.danger } : undefined}>{x}</li>
+                ))}
+              </ol>
+              <p style={{ margin: '10px 0 0', color: C.muted }}>{t.halal}</p>
+            </div>
+            <div style={{ flex: 'none', display: 'grid', gap: 10, padding: '12px 20px 16px', borderTop: `1px solid ${C.grid}` }}>
+              <button type="button" onClick={() => setTermsOk(x => !x)} aria-pressed={termsOk}
+                style={{ display: 'flex', gap: 12, alignItems: 'flex-start', textAlign: 'left', border: `1px solid ${termsOk ? C.ink : C.line2}`, borderRadius: 12, background: C.bg, padding: 12, cursor: 'pointer', color: C.ink }}>
+                <span style={{ flex: 'none', width: 22, height: 22, borderRadius: 6, border: `1.5px solid ${C.ink}`, background: termsOk ? C.ink : '#FFFFFF', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13 }}>{termsOk ? '✓' : ''}</span>
+                <span style={{ fontSize: 13, lineHeight: 1.6 }}><b>{t.ev.termsAccept}</b> {t.consent}</span>
+              </button>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 8 }}>
+                <button type="button" onClick={() => setTerms(false)} style={{ minHeight: 50, borderRadius: 14, border: `1px solid ${C.line2}`, background: '#FFFFFF', color: C.ink, fontSize: 14, cursor: 'pointer' }}>{t.ev.termsBack}</button>
+                <button type="button" disabled={!termsOk || g.submitting} onClick={() => void submit(true)}
+                  style={{ minHeight: 50, borderRadius: 14, border: 0, background: termsOk ? C.accent : C.disabled, color: '#FFFFFF', fontSize: 15, fontWeight: 600, cursor: termsOk ? 'pointer' : 'not-allowed' }}>{g.submitting ? t.sending : t.ev.termsSend}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

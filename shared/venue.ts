@@ -10,7 +10,8 @@ export const VENUE = {
   line: 'https://line.me/R/ti/p/@476nqlaj',
   address: '',
   maps: '',
-  bank: { account: '', no: '', bank: '', type: '' },
+  /** Account guests transfer to (Minimum Spending, event deposits). `type` (savings / current) is optional. */
+  bank: { account: 'บริษัท อรุโณเทล จำกัด', no: '136-099-9666', bank: 'ธนาคารกรุงเทพ', bankEn: 'Bangkok Bank', type: '' },
 };
 
 export const HALAL_TH = 'ร้านไม่ได้รับการรับรองฮาลาล และไม่สามารถรับประกันการเตรียมอาหารตามหลักฮาลาลได้';
@@ -36,6 +37,31 @@ export const TERMS_ZH = [
   '每桌用餐时间最长 2 小时，如需延长请告知服务员。',
   '餐厅将在您所选区域内为您安排桌位。',
   '如需取消或更改时间，请提前通过 LINE 告知餐厅。',
+];
+/** Terms for event days (set menus, deposit), shown before the guest sends the booking. `m` = minutes to pay. */
+export const EVENT_TERMS = (m: number) => [
+  `ชำระมัดจำภายใน ${m} นาทีหลังส่งการจอง และส่งสลิปในหน้านี้ มิฉะนั้นการจองจะถูกยกเลิกอัตโนมัติ`,
+  'การจองจะได้รับการยืนยันเมื่อร้านตรวจสอบยอดมัดจำแล้ว',
+  'ไม่สามารถยกเลิกการจองได้ และไม่คืนเงินมัดจำในทุกกรณี',
+  'หากต้องการเปลี่ยนรอบหรือเซ็ตเมนู กรุณาติดต่อร้านทาง LINE (ขึ้นอยู่กับที่ว่าง)',
+  'ร้านถือที่นั่งให้ไม่เกิน 15 นาทีจากเวลาเริ่มรอบ และใช้ที่นั่งได้ถึงเวลาจบรอบ',
+  'ร้านเป็นผู้จัดโต๊ะภายในโซนที่เลือก',
+];
+export const EVENT_TERMS_EN = (m: number) => [
+  `Pay the deposit within ${m} minutes of booking and send the slip on this page, or the booking is cancelled automatically.`,
+  'Your booking is confirmed once the restaurant has checked the deposit.',
+  'Bookings cannot be cancelled and the deposit is non-refundable in all cases.',
+  'To change your sitting or set menus, please contact us on LINE (subject to availability).',
+  'We hold your table for up to 15 minutes after the sitting starts; the table is yours until the sitting ends.',
+  'The restaurant assigns your table within the area you choose.',
+];
+export const EVENT_TERMS_ZH = (m: number) => [
+  `请在预订后 ${m} 分钟内支付订金并在本页上传转账凭证，否则预订将自动取消。`,
+  '餐厅核实订金后，预订即确认。',
+  '预订一经确认不可取消，订金在任何情况下均不予退还。',
+  '如需更改场次或套餐，请通过 LINE 联系餐厅（视空位而定）。',
+  '座位自场次开始起最多保留 15 分钟，可使用至场次结束。',
+  '餐厅将在您所选区域内为您安排桌位。',
 ];
 export const HALAL_ZH = '本餐厅未获清真认证，无法保证按清真标准制备食物。';
 

@@ -128,6 +128,7 @@ export const settingsBody = z.object({
     sittings: z.array(sitting).max(6).optional(),
     menus: z.array(setMenu).max(12).optional(),
     payMin: z.number().int().min(5).max(7 * 24 * 60).optional(),
+    hidePhotos: z.boolean().optional(),
   })).max(400)
     .refine(hs => new Set(hs.map(h => h.date)).size === hs.length, 'วันที่ซ้ำกัน'),
   email: z.object({
@@ -137,10 +138,20 @@ export const settingsBody = z.object({
     toGuest: z.boolean(),
     admins: z.array(z.string().trim().email().max(120)).max(10),
   }),
+  online: z.object({
+    mode: z.enum(['all', 'events', 'week']),
+    week: z.array(z.number().int().min(0).max(6)).max(7),
+  }).optional(),
   promptpay: z.object({
     id: z.string().trim().max(30).refine(v => !v || promptpayId(v) != null, 'PromptPay: เบอร์มือถือ 10 หลัก, เลขบัตรประชาชน / เลขผู้เสียภาษี 13 หลัก หรือ e-Wallet 15 หลัก'),
     name: z.string().trim().max(80),
   }),
+});
+
+/** Set menu photo from the staff screen (resized JPEG / PNG / WebP data URL, under ~2 MB). */
+export const menuPhotoBody = z.object({
+  menuId: z.string().min(1).max(40),
+  image: z.string().max(3_000_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, 'invalid image'),
 });
 
 /** Payment slip photo from the guest (resized JPEG / PNG / WebP data URL, under ~1.5 MB). */

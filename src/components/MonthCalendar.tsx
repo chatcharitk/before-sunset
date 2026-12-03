@@ -29,10 +29,12 @@ interface Props {
   /** Bigger touch targets for the guest page. */
   large?: boolean;
   labels?: CalLabels;
+  /** Days inside min–max that still can't be picked (guest page: days not open for online booking). */
+  off?: (d: string) => boolean;
 }
 
 /** Month grid date picker with month navigation and quick shortcuts. */
-export default function MonthCalendar({ value, onChange, min, max, load, onMonth, large, labels = TH_LABELS }: Props) {
+export default function MonthCalendar({ value, onChange, min, max, load, onMonth, large, labels = TH_LABELS, off }: Props) {
   const [month, setMonth] = useState(monthStart(value));
   useEffect(() => { setMonth(monthStart(value)); }, [value]);
   useEffect(() => { onMonth?.(month, monthEnd(month)); }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -48,7 +50,7 @@ export default function MonthCalendar({ value, onChange, min, max, load, onMonth
 
   const navBtn = (on: boolean) => ({ width: 32, height: 32, borderRadius: 8, border: `1px solid ${C.line2}`, background: '#FFFFFF', cursor: on ? 'pointer' : 'not-allowed', opacity: on ? 1 : 0.35, fontSize: 15, color: C.ink } as const);
   const quick = (label: string, d: string) => {
-    const ok = d >= min && d <= max, a = value === d;
+    const ok = d >= min && d <= max && !off?.(d), a = value === d;
     return (
       <button key={label} type="button" onClick={() => ok && onChange(d)} disabled={!ok}
         style={{ border: `1px solid ${a ? C.ink : C.line2}`, borderRadius: 16, padding: '5px 11px', fontSize: 12, fontWeight: 500, cursor: ok ? 'pointer' : 'not-allowed', background: a ? C.ink : '#FFFFFF', color: a ? '#FFFFFF' : C.ink, opacity: ok ? 1 : 0.4 }}>{label}</button>
@@ -71,7 +73,7 @@ export default function MonthCalendar({ value, onChange, min, max, load, onMonth
         {labels.week.map(w => <span key={w} style={{ textAlign: 'center', fontSize: 11, color: C.muted, padding: '2px 0' }}>{w}</span>)}
         {cells.map((d, i) => {
           if (!d) return <span key={'e' + i} />;
-          const ok = d >= min && d <= max, a = d === value, isToday = d === clock.today;
+          const ok = d >= min && d <= max && !off?.(d), a = d === value, isToday = d === clock.today;
           const l = ok && load ? load(d) : null;
           const pct = l && l.cap ? Math.min(1, l.guests / l.cap) : 0;
           const bar = pct >= 0.9 ? '#B3261E' : pct >= 0.6 ? '#E8B04B' : '#2F7D4A';

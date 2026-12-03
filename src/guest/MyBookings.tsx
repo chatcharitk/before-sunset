@@ -58,7 +58,7 @@ export default function MyBookings({ onBack, onChange, onExpired }: { onBack: ()
           {b.menu && <><span style={{ color: C.muted }}>{t.ev.rowMenu}</span><span>{b.menu.map(x => `${x.name} ×${x.qty}`).join(', ')}</span></>}
           {b.menu && b.minSpend ? <><span style={{ color: C.muted }}>{t.ev.rowDeposit}</span><span style={{ fontFamily: MONO }}>฿{b.minSpend.toLocaleString('en-US')}{b.paid ? ' ✓' : ''}</span></> : null}
         </div>
-        {/* Event booking still awaiting its deposit: pay by PromptPay QR and send the slip. */}
+        {/* Event booking still awaiting its deposit: pay (PromptPay QR or bank transfer) and send the slip. */}
         {open && b.menu && b.status === 'pending' && !b.paid && (paying === b.no
           ? <PayPanel no={b.no} onExpired={onExpired} onChanged={() => void load()} />
           : <button type="button" onClick={() => setPaying(b.no)} style={{ ...btn, border: 0, background: b.slip ? '#E3EFEA' : '#5B3F86', color: b.slip ? '#1E5E57' : '#FFFFFF' }}>{b.slip ? '✓ ' + t.ev.waitCheck : t.ev.payNow}</button>)}
@@ -69,11 +69,10 @@ export default function MyBookings({ onBack, onChange, onExpired }: { onBack: ()
           </div>
         ) : b.status !== 'seated' && (
           <div style={{ display: 'grid', gap: 8, fontSize: 12, color: '#6B4A12', background: '#FBF0DC', borderRadius: 10, padding: '10px 12px', lineHeight: 1.5 }}>
-            <span>{b.paid ? m.paid : b.menu ? t.ev.eventLocked : m.locked}</span>
+            <span>{b.menu ? t.ev.eventLocked : b.paid ? m.paid : m.locked}</span>
             {VENUE.line && <a href={VENUE.line} target="_blank" rel="noopener noreferrer" style={{ ...btn, minHeight: 40, background: '#06C755', color: '#FFFFFF' }}>{t.contactAdmin}</a>}
           </div>
         ))}
-        {open && b.menu && b.canCancel && <span style={{ fontSize: 11, color: C.muted, marginTop: -4 }}>{t.ev.eventLocked}</span>}
       </div>
     );
   };

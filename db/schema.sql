@@ -91,3 +91,13 @@ create table if not exists slips (
   image       text not null,               -- data URL (JPEG, resized on the guest's phone)
   at          timestamptz not null default now()
 );
+
+-- v6: photo albums for event set menus (shown to guests on the booking page).
+create table if not exists menu_photos (
+  id          text primary key,
+  menu_id     text not null,               -- SetMenu.id in settings (event days)
+  ct          text not null,               -- image/jpeg …
+  data        text not null,               -- base64 (resized in the staff browser)
+  at          timestamptz not null default now()
+);
+create index if not exists menu_photos_menu on menu_photos (menu_id, at);
