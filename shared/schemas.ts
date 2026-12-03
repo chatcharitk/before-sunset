@@ -1,6 +1,7 @@
 // Request body validation for the API (zod).
 import { z } from 'zod';
-import { CLOSE, GUEST_MAX_PAX, GUEST_SLOTS, MAX_DUR, OPEN } from './rules.js';
+import { promptpayId } from './promptpay.js';
+import { CLOSE, GUEST_MAX_PAX, MAX_DUR, OPEN } from './rules.js';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'invalid date');
 const minutes = z.number().int().min(OPEN).max(CLOSE);
@@ -57,7 +58,8 @@ export const bookingPatch = z.object({
 /** Public online booking from the guest page. */
 export const guestBookingBody = z.object({
   date,
-  time: z.number().int().refine(t => GUEST_SLOTS.includes(t), 'invalid time'),
+  /** An online slot, or a sitting's start on an event day (checked by the API). */
+  time: z.number().int().min(OPEN).max(CLOSE),
   pax: z.number().int().min(1).max(GUEST_MAX_PAX),
   zone: z.enum(['front', 'back', 'balcony', 'room']),
   first: text(60).min(1),
@@ -71,6 +73,8 @@ export const guestBookingBody = z.object({
   spice: text(40),
   note: text(500),
   agree: z.literal(true),
+  /** Event days: sets per menu (one set per guest). */
+  menus: z.array(z.object({ id: z.string().min(1).max(40), qty: z.number().int().min(1).max(40) })).max(20).optional(),
   website: z.string().max(0).optional(), // honeypot: must stay empty
 });
 
@@ -112,11 +116,19 @@ export const dayLayoutBody = z.object({ layoutId: z.string().min(1).max(40) });
 export type GuestBookingBody = z.infer<typeof guestBookingBody>;
 export type StaffBookingBody = z.infer<typeof staffBookingBody>;
 
+/** Sitting: 30 min to 6 h, starting during opening hours; it may end after midnight. */
+const sitting = z.object({ start: minutes, end: z.number().int().max(CLOSE) }).refine(x => x.end - x.start >= 30 && x.end - x.start <= 360, 'เวลารอบไม่ถูกต้อง');
+const setMenu = z.object({ id: z.string().min(1).max(40), name: z.string().trim().min(1).max(80), detail: z.string().trim().max(500), price: amount, deposit: amount });
 const tier = z.object({ upTo: z.number().int().min(1).max(40), weekday: amount, holiday: amount });
 const tiers = z.array(tier).min(1).max(10).refine(ts => new Set(ts.map(t => t.upTo)).size === ts.length, 'จำนวนคนซ้ำกัน');
 export const settingsBody = z.object({
   pricing: z.object({ front: tiers, back: tiers, balcony: tiers, room: tiers }),
-  holidays: z.array(z.object({ date, name: z.string().trim().max(80), detail: z.string().trim().max(500) })).max(400)
+  holidays: z.array(z.object({
+    date, name: z.string().trim().max(80), detail: z.string().trim().max(500),
+    sittings: z.array(sitting).max(6).optional(),
+    menus: z.array(setMenu).max(12).optional(),
+    payMin: z.number().int().min(5).max(7 * 24 * 60).optional(),
+  })).max(400)
     .refine(hs => new Set(hs.map(h => h.date)).size === hs.length, 'วันที่ซ้ำกัน'),
   email: z.object({
     enabled: z.boolean(),
@@ -125,4 +137,11 @@ export const settingsBody = z.object({
     toGuest: z.boolean(),
     admins: z.array(z.string().trim().email().max(120)).max(10),
   }),
+  promptpay: z.object({
+    id: z.string().trim().max(30).refine(v => !v || promptpayId(v) != null, 'PromptPay: เบอร์มือถือ 10 หลัก, เลขบัตรประชาชน / เลขผู้เสียภาษี 13 หลัก หรือ e-Wallet 15 หลัก'),
+    name: z.string().trim().max(80),
+  }),
 });
+
+/** Payment slip photo from the guest (resized JPEG / PNG / WebP data URL, under ~1.5 MB). */
+export const slipBody = z.object({ image: z.string().max(2_000_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, 'invalid image') });

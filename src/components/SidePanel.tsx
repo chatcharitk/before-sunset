@@ -3,7 +3,8 @@ import type { AppState, Booking, Capacity, Channel, Table } from '../types';
 import { store, useApp } from '../store';
 import { C, CH, MONO } from '../lib/constants';
 import { FLOORS, RD, mk } from '../lib/floor';
-import { CLOSE, DEFAULT_CAPACITY, OPEN, STAY, ZONES, ZONE_NAME, findClash, holidayOn, live, tableZone } from '../../shared/rules';
+import { CLOSE, DEFAULT_CAPACITY, OPEN, STAY, ZONES, ZONE_NAME, findClash, holidayOn, live, menuTotal, tableZone } from '../../shared/rules';
+import { SlipButton, payByText } from './Slip';
 import { STATUS } from '../lib/status';
 import { clock, fmtB, fmtD, fmtDur, hm } from '../lib/time';
 
@@ -226,9 +227,21 @@ function Payment({ b }: { b: Booking }) {
   return (
     <div style={{ display: 'grid', gap: 8, background: b.deposit ? '#E8F2EC' : b.status === 'pending' ? STATUS.pending.chipBg : C.bg, borderRadius: 12, padding: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-        <span style={{ fontSize: 12, fontWeight: 600 }}>ยอดใช้จ่ายขั้นต่ำ (Minimum Spending)</span>
+        <span style={{ fontSize: 12, fontWeight: 600 }}>{b.menu ? 'มัดจำงานพิเศษ' : 'ยอดใช้จ่ายขั้นต่ำ (Minimum Spending)'}</span>
         <span style={{ fontFamily: MONO, fontSize: 15, fontWeight: 600 }}>{due != null ? fmtB(due) : '—'}</span>
       </div>
+      {b.menu && (
+        <div style={{ display: 'grid', gap: 2, fontSize: 12 }}>
+          {b.menu.map(m => <span key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>★ {m.name} ×{m.qty}</span><span style={{ fontFamily: MONO, color: C.muted }}>{fmtB(m.price * m.qty)}</span></span>)}
+          <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: C.muted }}><span>ค่าอาหารรวม</span><span style={{ fontFamily: MONO }}>{fmtB(menuTotal(b.menu))}</span></span>
+        </div>
+      )}
+      {b.menu && (b.slipAt || payByText(b)) && !b.deposit && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span style={{ fontSize: 12, fontWeight: 600, color: b.slipAt ? '#1F6B3A' : payByText(b).startsWith('เลย') ? C.danger : '#8A6212' }}>{b.slipAt ? '✓ ลูกค้าส่งสลิปแล้ว — ตรวจยอดก่อนยืนยัน' : payByText(b)}</span>
+          <SlipButton b={b} style={{ padding: '5px 8px', fontSize: 11 }} />
+        </div>
+      )}
       {b.minSpend == null && suggested != null && <span style={{ fontSize: 11, color: C.muted }}>ยอดตามโซนโต๊ะและจำนวนคน</span>}
       {b.deposit ? (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>

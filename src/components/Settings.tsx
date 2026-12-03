@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import type { Holiday, MailEvent, Settings as S, Zone } from '../types';
+import type { Holiday, MailEvent, SetMenu, Settings as S, Sitting, Zone } from '../types';
 import { addD, clock, fmtDLong } from '../lib/time';
 import { store, useApp } from '../store';
 import { C, MONO } from '../lib/constants';
-import { DEFAULT_SETTINGS, ZONES, ZONE_NAME } from '../../shared/rules';
+import { CLOSE, DEFAULT_SETTINGS, OPEN, PAY_MIN, ZONES, ZONE_NAME, hm } from '../../shared/rules';
+import { promptpayId } from '../../shared/promptpay';
 
 const card = { display: 'grid', gap: 12, background: '#FFFFFF', border: `1px solid ${C.line}`, borderRadius: 16, padding: 22 } as const;
 const num = { width: 90, border: `1px solid ${C.line2}`, borderRadius: 8, padding: '7px 8px', fontFamily: MONO, fontSize: 13 } as const;
@@ -13,6 +14,75 @@ function inDays(d: string) {
   while (addD(clock.today, n) < d && n < 400) n++;
   return n === 0 ? 'วันนี้' : n === 1 ? 'พรุ่งนี้' : n >= 400 ? 'อีกมากกว่า 1 ปี' : `อีก ${n} วัน`;
 }
+/** Sitting times every 15 min from opening to 00:30. */
+const TIMES = (() => { const a: number[] = []; for (let t = OPEN; t <= CLOSE; t += 15) a.push(t); return a; })();
+const timeLabel = (t: number) => hm(t) + (t >= 1440 ? ' (หลังเที่ยงคืน)' : '');
+const small = { border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer' } as const;
+const newId = () => 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+
+/** Event set-up on a festival day: sittings, set menus (price and deposit per set) and the time guests get to pay. */
+function EventSetup({ h, set }: { h: Holiday; set: (p: Partial<Holiday>) => void }) {
+  const sittings = h.sittings || [], menus = h.menus || [];
+  if (!sittings.length && !menus.length) return (
+    <button onClick={() => set({ sittings: [{ start: 1080, end: 1200 }], menus: [], payMin: PAY_MIN })} style={{ ...small, justifySelf: 'start', color: '#6B4A12', borderColor: '#E2C48E', background: '#FBF0DC' }}>
+      ★ เปิดจองรอบพิเศษ (รอบ · เซ็ตเมนู · มัดจำ)
+    </button>
+  );
+  const sit = (i: number, p: Partial<Sitting>) => set({ sittings: sittings.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+  const menu = (i: number, p: Partial<SetMenu>) => set({ menus: menus.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+  const sel = { ...num, width: 92, fontFamily: MONO };
+  return (
+    <div style={{ display: 'grid', gap: 12, border: '1px solid #EBD3A6', background: '#FFFBF3', borderRadius: 10, padding: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: '#6B4A12' }}>★ จองรอบพิเศษ</span>
+        <button onClick={() => window.confirm('ปิดการจองรอบพิเศษของวันนี้? (รอบและเซ็ตเมนูจะถูกลบ)') && set({ sittings: [], menus: [] })} style={{ ...small, border: 0, background: 'transparent', color: C.danger }}>ปิดการจองรอบพิเศษ</button>
+      </div>
+      <span style={{ fontSize: 12, color: C.muted, marginTop: -6, lineHeight: 1.5 }}>วันนี้ลูกค้าจองออนไลน์ได้เฉพาะรอบด้านล่าง เลือกเซ็ตเมนูท่านละ 1 เซ็ต และชำระมัดจำผ่าน PromptPay QR (ตั้งเลข PromptPay ด้านล่าง)</span>
+
+      <div style={{ display: 'grid', gap: 6 }}>
+        <span style={{ fontSize: 12, fontWeight: 600 }}>รอบ</span>
+        {sittings.map((x, i) => {
+          const bad = x.end - x.start < 30 || x.end - x.start > 360;
+          return (
+            <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, width: 40 }}>รอบ {i + 1}</span>
+              <select value={x.start} onChange={e => sit(i, { start: +e.target.value })} aria-label={`รอบ ${i + 1} เริ่ม`} style={sel}>{TIMES.filter(t => t < 1440).map(t => <option key={t} value={t}>{hm(t)}</option>)}</select>
+              <span style={{ fontSize: 12 }}>ถึง</span>
+              <select value={x.end} onChange={e => sit(i, { end: +e.target.value })} aria-label={`รอบ ${i + 1} จบ`} style={{ ...sel, width: 168 }}>{TIMES.filter(t => t > x.start).map(t => <option key={t} value={t}>{timeLabel(t)}</option>)}</select>
+              <button onClick={() => set({ sittings: sittings.filter((_, j) => j !== i) })} aria-label={`ลบรอบ ${i + 1}`} style={{ border: 0, background: 'transparent', cursor: 'pointer', color: C.muted }}>✕</button>
+              {bad && <span style={{ fontSize: 11, color: C.danger }}>รอบละ 30 นาที – 6 ชั่วโมง</span>}
+            </div>
+          );
+        })}
+        <button onClick={() => { const l = sittings.at(-1); const st = Math.min(1380, l ? l.end : 1080); set({ sittings: [...sittings, { start: st, end: Math.min(CLOSE, st + 120) }] }); }} style={{ ...small, justifySelf: 'start' }}>+ เพิ่มรอบ</button>
+      </div>
+
+      <div style={{ display: 'grid', gap: 6 }}>
+        <span style={{ fontSize: 12, fontWeight: 600 }}>เซ็ตเมนู · ราคาและมัดจำต่อ 1 เซ็ต (บาท)</span>
+        {menus.length === 0 && <span style={{ fontSize: 12, color: C.danger }}>เพิ่มอย่างน้อย 1 เซ็ตเมนู ลูกค้าจึงจะจองรอบพิเศษได้</span>}
+        {menus.map((m, i) => (
+          <div key={m.id} style={{ display: 'grid', gap: 6, background: '#FFFFFF', border: `1px solid ${C.line}`, borderRadius: 8, padding: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 100px 100px 28px', gap: 6, alignItems: 'center' }}>
+              <input value={m.name} onChange={e => menu(i, { name: e.target.value })} placeholder="ชื่อเซ็ต เช่น Set A" maxLength={80} aria-label="ชื่อเซ็ต" style={{ ...num, width: '100%', fontFamily: 'inherit', fontWeight: 600, borderColor: m.name.trim() ? C.line2 : C.danger }} />
+              <label style={{ display: 'grid', fontSize: 10, color: C.muted }}>ราคา<input type="number" min={0} step={100} value={m.price} onChange={e => menu(i, { price: Math.max(0, Math.round(+e.target.value || 0)) })} style={{ ...num, width: '100%' }} /></label>
+              <label style={{ display: 'grid', fontSize: 10, color: C.muted }}>มัดจำ<input type="number" min={0} step={100} value={m.deposit} onChange={e => menu(i, { deposit: Math.max(0, Math.round(+e.target.value || 0)) })} style={{ ...num, width: '100%' }} /></label>
+              <button onClick={() => set({ menus: menus.filter((_, j) => j !== i) })} aria-label={`ลบ ${m.name}`} style={{ border: 0, background: 'transparent', cursor: 'pointer', color: C.muted }}>✕</button>
+            </div>
+            <textarea value={m.detail} onChange={e => menu(i, { detail: e.target.value })} placeholder="รายการอาหารในเซ็ต (ลูกค้าเห็น)" maxLength={500} rows={2} aria-label="รายละเอียดเซ็ต"
+              style={{ ...num, width: '100%', fontFamily: 'inherit', resize: 'vertical', lineHeight: 1.5 }} />
+          </div>
+        ))}
+        <button onClick={() => set({ menus: [...menus, { id: newId(), name: '', detail: '', price: 0, deposit: 0 }] })} style={{ ...small, justifySelf: 'start' }}>+ เพิ่มเซ็ตเมนู</button>
+      </div>
+
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>ลูกค้าต้องชำระมัดจำภายใน
+        <input type="number" min={5} max={10080} value={h.payMin ?? PAY_MIN} onChange={e => set({ payMin: Math.max(5, Math.round(+e.target.value || PAY_MIN)) })} style={{ ...num, width: 70 }} />
+        นาที <span style={{ color: C.muted }}>(ไม่ชำระและไม่ส่งสลิป ระบบยกเลิกและปล่อยโต๊ะอัตโนมัติ)</span>
+      </label>
+    </div>
+  );
+}
+
 const EVENTS: [MailEvent, string][] = [['created', 'จองใหม่'], ['confirmed', 'ยืนยัน / รับชำระ'], ['changed', 'แก้ไขวันเวลา'], ['cancelled', 'ยกเลิก'], ['other', 'อื่น ๆ (No-show)']];
 
 /** Back office: Minimum Spending prices, festival dates and email notifications. */
@@ -62,8 +132,8 @@ export default function Settings() {
 
         <div style={card}>
           <div style={{ display: 'grid', gap: 4 }}>
-            <span style={{ fontWeight: 600 }}>วันหยุด / เทศกาล (ใช้ราคาวันหยุด)</span>
-            <span style={{ fontSize: 12, color: C.muted }}>ชื่อจะแสดงบนแถบวันที่ของทีมงาน · รายละเอียดใช้จดเรื่องที่ทีมต้องรู้ เช่น Set menu เวลารอบ หรือการเก็บมัดจำ</span>
+            <span style={{ fontWeight: 600 }}>วันหยุด / เทศกาล / งานพิเศษ</span>
+            <span style={{ fontSize: 12, color: C.muted }}>ชื่อจะแสดงบนแถบวันที่ของทีมงาน · วันหยุดใช้ราคาวันหยุด · กด "เปิดจองรอบพิเศษ" เพื่อกำหนดรอบ เซ็ตเมนู และมัดจำ</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '170px minmax(0,1fr) auto', gap: 6 }}>
             <input type="date" value={day} onChange={e => setDay(e.target.value)} aria-label="วันที่" style={{ ...num, width: '100%' }} />
@@ -85,8 +155,9 @@ export default function Settings() {
                   <div style={{ display: 'grid', gap: 6 }}>
                     <input value={h.name} onChange={e => setDayField(h.date, { name: e.target.value })} placeholder="ชื่อวันหยุด / เทศกาล" maxLength={80} aria-label="ชื่อ"
                       style={{ ...num, width: '100%', fontFamily: 'inherit', fontWeight: 600 }} />
-                    <textarea value={h.detail} onChange={e => setDayField(h.date, { detail: e.target.value })} placeholder="รายละเอียด เช่น Set menu ฿1,890/ท่าน · 2 รอบ 17:00 และ 19:30 · มัดจำ 50%" maxLength={500} rows={2} aria-label="รายละเอียด"
+                    <textarea value={h.detail} onChange={e => setDayField(h.date, { detail: e.target.value })} placeholder="รายละเอียด (ลูกค้าเห็นเมื่อเปิดจองรอบพิเศษ) เช่น ดนตรีสด · ชมพลุริมแม่น้ำ" maxLength={500} rows={2} aria-label="รายละเอียด"
                       style={{ ...num, width: '100%', fontFamily: 'inherit', resize: 'vertical', lineHeight: 1.5 }} />
+                    {!past && <EventSetup h={h} set={p => setDayField(h.date, p)} />}
                   </div>
                   <button onClick={() => setS(x => ({ ...x, holidays: x.holidays.filter(y => y.date !== h.date) }))} aria-label={`ลบ ${fmtDLong(h.date)}`} title="ลบ"
                     style={{ border: 0, background: 'transparent', cursor: 'pointer', color: C.muted, fontSize: 14, height: 32 }}>✕</button>
@@ -94,6 +165,24 @@ export default function Settings() {
               );
             })}
           </div>
+        </div>
+
+        <div style={card}>
+          <div style={{ display: 'grid', gap: 4 }}>
+            <span style={{ fontWeight: 600 }}>PromptPay รับมัดจำ</span>
+            <span style={{ fontSize: 12, color: C.muted }}>ใช้สร้าง QR พร้อมยอดเงินให้ลูกค้าสแกนจ่ายมัดจำงานพิเศษ</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '220px minmax(0,1fr)', gap: 8 }}>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: C.muted }}>เบอร์ PromptPay / เลขผู้เสียภาษี
+              <input value={s.promptpay.id} onChange={e => setS(x => ({ ...x, promptpay: { ...x.promptpay, id: e.target.value } }))} placeholder="08x-xxx-xxxx" inputMode="numeric" maxLength={30}
+                style={{ ...num, width: '100%', borderColor: s.promptpay.id && !promptpayId(s.promptpay.id) ? C.danger : C.line2 }} />
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: C.muted }}>ชื่อบัญชี (ลูกค้าเห็นใต้ QR)
+              <input value={s.promptpay.name} onChange={e => setS(x => ({ ...x, promptpay: { ...x.promptpay, name: e.target.value } }))} placeholder="เช่น บจก. บีฟอร์ ซันเซ็ท" maxLength={80} style={{ ...num, width: '100%', fontFamily: 'inherit' }} />
+            </label>
+          </div>
+          {s.promptpay.id && !promptpayId(s.promptpay.id) && <span style={{ fontSize: 12, color: C.danger }}>ใส่เบอร์มือถือ 10 หลัก เลขบัตรประชาชน / เลขผู้เสียภาษี 13 หลัก หรือ e-Wallet 15 หลัก</span>}
+          {!s.promptpay.id && s.holidays.some(h => h.sittings?.length) && <span style={{ fontSize: 12, color: '#9A6A16' }}>ยังไม่ได้ตั้ง PromptPay — ลูกค้างานพิเศษจะเห็นข้อความให้ติดต่อร้านทาง LINE เพื่อชำระแทน QR</span>}
         </div>
 
         <div style={card}>

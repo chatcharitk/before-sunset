@@ -5,6 +5,7 @@ import { C, MONO } from '../lib/constants';
 import { STATUS } from '../lib/status';
 import { addD, clock, fmtB, fmtDLong, hm } from '../lib/time';
 import { ZONE_NAME, tableZone } from '../../shared/rules';
+import { EventInfo, SlipButton } from './Slip';
 
 /** Days from today, as a short Thai label. */
 function inDays(d: string) {
@@ -26,12 +27,14 @@ function PayRow({ b }: { b: Booking }) {
       <div style={{ display: 'grid', gap: 3, minWidth: 0 }}>
         <span style={{ fontSize: 14, fontWeight: 600 }}>{b.name} · {b.pax} คน</span>
         <span style={{ fontSize: 12, color: C.muted }}>{e.length ? `${store.tnames(b.date, e, ' + ')}${t ? ' · ' + ZONE_NAME[tableZone(t)] : ''}` : 'ยังไม่มีโต๊ะ'} · <span style={{ fontFamily: MONO }}>{b.no}</span></span>
+        <EventInfo b={b} />
       </div>
       <div style={{ display: 'grid', gap: 3, fontSize: 12, color: C.muted, minWidth: 0 }}>
         <span style={{ fontFamily: MONO, color: C.ink }}>{b.phone}</span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[b.contactVia, b.email].filter(Boolean).join(' · ') || '—'}</span>
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        <SlipButton b={b} />
         <input type="number" min={0} step={100} value={amt || ''} onChange={ev => setAmt(Math.max(0, Math.round(+ev.target.value || 0)))} placeholder="บาท" aria-label="ยอดที่รับ"
           style={{ width: 92, border: `1px solid ${C.line2}`, borderRadius: 8, padding: '8px', fontFamily: MONO, fontSize: 13 }} />
         <button onClick={() => amt > 0 && store.recordPayment(b, amt)} disabled={amt <= 0}
@@ -58,9 +61,9 @@ export default function Payments() {
       <div style={{ maxWidth: 1080, margin: '0 auto', display: 'grid', gap: 18 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 600, fontSize: 26 }}>รอชำระ</span>
-          <span style={{ fontSize: 14, color: C.muted }}>{list.length} การจอง · ยอดใช้จ่ายขั้นต่ำรวม {fmtB(total)}</span>
+          <span style={{ fontSize: 14, color: C.muted }}>{list.length} การจอง · ยอดรอรับรวม {fmtB(total)}{list.some(b => b.slipAt) ? ` · ส่งสลิปแล้ว ${list.filter(b => b.slipAt).length} รายการ` : ''}</span>
         </div>
-        <span style={{ fontSize: 13, color: C.muted, lineHeight: 1.6, marginTop: -8 }}>การจองที่สำรองโต๊ะไว้แต่ยังไม่ได้รับยอดใช้จ่ายขั้นต่ำ เมื่อได้รับสลิปแล้วกด "รับชำระแล้ว · ยืนยัน" ระบบจะยืนยันการจองและส่งอีเมลแจ้งลูกค้า</span>
+        <span style={{ fontSize: 13, color: C.muted, lineHeight: 1.6, marginTop: -8 }}>การจองที่สำรองโต๊ะไว้แต่ยังไม่ได้รับยอดใช้จ่ายขั้นต่ำหรือมัดจำงานพิเศษ (★) ตรวจสลิปแล้วกด "รับชำระแล้ว · ยืนยัน" ระบบจะยืนยันการจองและส่งอีเมลแจ้งลูกค้า · การจองงานพิเศษที่ไม่ชำระและไม่ส่งสลิปภายในเวลา ระบบยกเลิกให้อัตโนมัติ</span>
         {!loading && list.length === 0 && <div style={{ background: '#FFFFFF', border: `1px solid ${C.line}`, borderRadius: 12, padding: 24, fontSize: 14, color: C.muted, textAlign: 'center' }}>ไม่มีการจองที่รอชำระ</div>}
         {dates.map(d => {
           const rows = list.filter(b => b.date === d);

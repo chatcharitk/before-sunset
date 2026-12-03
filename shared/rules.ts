@@ -1,11 +1,12 @@
 // Booking rules shared by the browser (instant feedback) and the API (authoritative checks).
-import type { Booking, Capacity, PriceTier, Settings, Status, Table, Zone } from './types.js';
+import type { Booking, Capacity, MenuPick, PriceTier, Settings, Status, Table, Zone } from './types.js';
 import { FLOORS } from './floor.js';
 
 /** Used for layouts that have no capacity set. */
 export const DEFAULT_CAPACITY: Capacity = { total: 30, floors: {} };
 export const OPEN = 660; // 11:00
-export const CLOSE = 1380; // 23:00 (timeline end)
+/** Timeline end: 00:30 after midnight, so late event sittings (e.g. New Year's Eve 22:00–00:30) fit on the service day. */
+export const CLOSE = 1470;
 /** Longest a booking can run: the whole service day. */
 export const MAX_DUR = 720;
 /** Duration clamped to [30, time left until CLOSE] (never below 30). */
@@ -23,9 +24,10 @@ export const GUEST_LEAD_MIN = 30; // online bookings for today need this much no
 /** Guests can change or cancel their own booking online until this many minutes before it starts. */
 export const GUEST_CHANGE_CUTOFF_MIN = 120;
 /** Can the guest still change or cancel this booking online? Paid bookings go through the restaurant. */
-export function guestCanChange(b: { status: string; date: string; start: number; deposit: unknown }, today: string, now: number) {
+export function guestCanChange(b: { status: string; date: string; start: number; deposit: unknown; slipAt?: string | null }, today: string, now: number) {
   if (b.status !== 'pending' && b.status !== 'confirmed') return false;
-  if (b.deposit) return false;
+  // Paid, or a slip is waiting to be checked: changes go through the restaurant (refunds).
+  if (b.deposit || b.slipAt) return false;
   return b.date > today || (b.date === today && b.start - now >= GUEST_CHANGE_CUTOFF_MIN);
 }
 export const TZ_OFFSET_MIN = 7 * 60; // Asia/Bangkok, no DST
@@ -54,7 +56,8 @@ export const addDays = (s: string, n: number) => {
   return o.toISOString().slice(0, 10);
 };
 
-export const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+/** Clock time; past midnight wraps (1470 → 00:30). */
+export const hm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 export const noFor = (date: string, i: number) => `BS-${date.slice(2).replace(/-/g, '')}-${String(i).padStart(3, '0')}`;
 
 /** Bookings that occupy a table / count toward capacity. */
@@ -151,6 +154,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   holidays: [],
   email: { enabled: false, events: { created: true, confirmed: true, changed: true, cancelled: true, other: true }, toAdmin: true, toGuest: true, admins: [] },
+  promptpay: { id: '', name: '' },
 };
 
 /** Settings with any missing parts filled from the defaults. */
@@ -163,8 +167,24 @@ export function withDefaults(s: Partial<Settings> | null | undefined): Settings 
     // Older settings kept dates only.
     holidays: (s?.holidays || d.holidays).map(h => (typeof h === 'string' ? { date: h, name: '', detail: '' } : h)).sort((a, b) => a.date.localeCompare(b.date)),
     email: { ...d.email, ...(s?.email || {}), events: { ...d.email.events, ...(s?.email?.events || {}) } },
+    promptpay: { ...d.promptpay, ...(s?.promptpay || {}) },
   };
 }
+
+// ---------- event days (sittings, set menus, deposit) ----------
+
+/** Default time guests get to pay an event deposit. */
+export const PAY_MIN = 30;
+/** The event set-up for a date: a festival day with at least one sitting and one set menu, else null. */
+export function eventOn(s: Settings, date: string) {
+  const h = holidayOn(s, date);
+  return h && h.sittings?.length && h.menus?.length ? { ...h, sittings: h.sittings, menus: h.menus, payMin: h.payMin || PAY_MIN } : null;
+}
+/** Deposit for the picked sets (0 when none of them asks for one). */
+export const menuDeposit = (picks: Pick<MenuPick, 'qty' | 'deposit'>[]) => picks.reduce((a, p) => a + p.qty * p.deposit, 0);
+export const menuTotal = (picks: Pick<MenuPick, 'qty' | 'price'>[]) => picks.reduce((a, p) => a + p.qty * p.price, 0);
+/** e.g. "Set A ×2, Set B ×1" */
+export const menuText = (picks: Pick<MenuPick, 'name' | 'qty'>[]) => picks.map(p => `${p.name} ×${p.qty}`).join(', ');
 
 const sortTiers = (t: PriceTier[]) => [...t].sort((a, b) => a.upTo - b.upTo);
 /** Largest party an area takes online (above it: contact the restaurant). */

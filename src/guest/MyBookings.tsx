@@ -7,6 +7,7 @@ import { GUEST_CHANGE_CUTOFF_MIN } from '../../shared/rules';
 import { clock, hm } from '../lib/time';
 import { errText, useLang } from './i18n';
 import LangSwitch from './LangSwitch';
+import PayPanel from './PayPanel';
 
 const btn = { minHeight: 44, borderRadius: 12, fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', padding: '0 14px' } as const;
 const ST_COLOR: Record<string, [string, string]> = {
@@ -21,6 +22,8 @@ export default function MyBookings({ onBack, onChange, onExpired }: { onBack: ()
   const [err, setErr] = useState<{ code?: string; message: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
+  /** Booking whose deposit panel (QR, slip) is open. */
+  const [paying, setPaying] = useState('');
 
   const load = () => api.myBookings().then(r => setList(r.bookings)).catch(e => {
     if ((e as { status?: number }).status === 401) onExpired(); else { setErr(e as Error); setList([]); }
@@ -45,25 +48,32 @@ export default function MyBookings({ onBack, onChange, onExpired }: { onBack: ()
     return (
       <div key={b.no} style={{ display: 'grid', gap: 10, border: `1px solid ${C.line}`, borderRadius: 14, padding: 14, background: '#FFFFFF', opacity: open ? 1 : 0.75 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 15, fontWeight: 600, flex: 1, minWidth: 0 }}>{t.fmtD(b.date)} · {hm(b.time)}</span>
+          <span style={{ fontSize: 15, fontWeight: 600, flex: 1, minWidth: 0 }}>{b.menu && '★ '}{t.fmtD(b.date)} · {hm(b.time)}{b.menu ? `–${hm(b.time + b.dur)}` : ''}</span>
           <span style={{ fontSize: 11, fontWeight: 600, background: bg, color: ink, borderRadius: 999, padding: '3px 9px', whiteSpace: 'nowrap' }}>{m.st[b.status] || b.status}</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 12px', fontSize: 13 }}>
           <span style={{ color: C.muted }}>{t.rowPax}</span><span>{t.pax(b.pax)}</span>
           {b.zone && <><span style={{ color: C.muted }}>{t.rowZone}</span><span>{t.zoneName[b.zone]}</span></>}
           <span style={{ color: C.muted }}>{t.rowNo}</span><span style={{ fontFamily: MONO }}>{b.no}</span>
+          {b.menu && <><span style={{ color: C.muted }}>{t.ev.rowMenu}</span><span>{b.menu.map(x => `${x.name} ×${x.qty}`).join(', ')}</span></>}
+          {b.menu && b.minSpend ? <><span style={{ color: C.muted }}>{t.ev.rowDeposit}</span><span style={{ fontFamily: MONO }}>฿{b.minSpend.toLocaleString('en-US')}{b.paid ? ' ✓' : ''}</span></> : null}
         </div>
-        {open && (b.canChange ? (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <button type="button" onClick={() => onChange(b)} disabled={!!busy} style={{ ...btn, border: 0, background: C.accent, color: '#FFFFFF' }}>{m.change}</button>
+        {/* Event booking still awaiting its deposit: pay by PromptPay QR and send the slip. */}
+        {open && b.menu && b.status === 'pending' && !b.paid && (paying === b.no
+          ? <PayPanel no={b.no} onExpired={onExpired} onChanged={() => void load()} />
+          : <button type="button" onClick={() => setPaying(b.no)} style={{ ...btn, border: 0, background: b.slip ? '#E3EFEA' : '#5B3F86', color: b.slip ? '#1E5E57' : '#FFFFFF' }}>{b.slip ? '✓ ' + t.ev.waitCheck : t.ev.payNow}</button>)}
+        {open && (b.canChange || b.canCancel ? (
+          <div style={{ display: 'grid', gridTemplateColumns: b.canChange ? '1fr 1fr' : '1fr', gap: 8 }}>
+            {b.canChange && <button type="button" onClick={() => onChange(b)} disabled={!!busy} style={{ ...btn, border: 0, background: C.accent, color: '#FFFFFF' }}>{m.change}</button>}
             <button type="button" onClick={() => void cancel(b)} disabled={!!busy} style={{ ...btn, border: `1px solid ${C.line2}`, background: '#FFFFFF', color: C.danger }}>{busy === b.no ? t.sending : m.cancel}</button>
           </div>
         ) : b.status !== 'seated' && (
           <div style={{ display: 'grid', gap: 8, fontSize: 12, color: '#6B4A12', background: '#FBF0DC', borderRadius: 10, padding: '10px 12px', lineHeight: 1.5 }}>
-            <span>{b.paid ? m.paid : m.locked}</span>
+            <span>{b.paid ? m.paid : b.menu ? t.ev.eventLocked : m.locked}</span>
             {VENUE.line && <a href={VENUE.line} target="_blank" rel="noopener noreferrer" style={{ ...btn, minHeight: 40, background: '#06C755', color: '#FFFFFF' }}>{t.contactAdmin}</a>}
           </div>
         ))}
+        {open && b.menu && b.canCancel && <span style={{ fontSize: 11, color: C.muted, marginTop: -4 }}>{t.ev.eventLocked}</span>}
       </div>
     );
   };

@@ -55,7 +55,16 @@ export async function tx<T>(fn: (q: Db) => Promise<T>): Promise<T> {
 export const lockDate = (q: Db, date: string) => q.query(`select pg_advisory_xact_lock(hashtext('bookings:' || $1))`, [date]);
 
 export const BOOKING_COLS = `id, id as no, date::text as date, name, pax, start_min as start, dur, channel, phone, email,
-  contact_via as "contactVia", note, tables, status, deposit, min_spend as "minSpend", diets, spice`;
+  contact_via as "contactVia", note, tables, status, deposit, min_spend as "minSpend", diets, spice, menu, pay_by as "payBy", slip_at as "slipAt"`;
+
+/**
+ * Releases online event bookings whose deposit time ran out without payment or a slip (optionally only on one date).
+ * Run before reading a day's bookings, so expired holds never block a table.
+ */
+export const expireHolds = (q: Db, date?: string) => q.query(
+  `update bookings set status = 'cancelled', tables = '{}', updated_at = now(),
+     note = trim(both ' ·' from note || ' · ยกเลิกอัตโนมัติ: ไม่ได้ชำระมัดจำภายในเวลา')
+   where status = 'pending' and pay_by < now() and slip_at is null and deposit is null and ($1::date is null or date = $1::date)`, [date ?? null]);
 
 export const dayBookings = (q: Db, date: string) => q.query<Booking>(`select ${BOOKING_COLS} from bookings where date = $1`, [date]);
 

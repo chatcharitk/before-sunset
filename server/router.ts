@@ -1,12 +1,13 @@
 // All API routes. Deployed as one Vercel Function (api/index.ts) and mounted by Vite in dev.
-import type { Booking, Capacity, Settings, Table, Zone } from '../shared/types.js';
+import type { Booking, Capacity, MenuPick, Settings, Table, Zone } from '../shared/types.js';
 import {
-  BUFFER, GUEST_DAYS, GUEST_LEAD_MIN, GUEST_SLOTS, STAY, ZONES, addDays, allocate, checkBooking, isHoliday, live,
-  minSpendFor, peakIn, tableNames, tableZone, venueNow, zoneFits, zoneMax, guestCanChange,
+  BUFFER, GUEST_DAYS, GUEST_LEAD_MIN, GUEST_SLOTS, STAY, ZONES, addDays, allocate, checkBooking, eventOn, isHoliday, live,
+  menuDeposit, minSpendFor, peakIn, tableNames, tableZone, venueNow, zoneFits, zoneMax, guestCanChange,
 } from '../shared/rules.js';
-import { bookingPatch, dayLayoutBody, guestBookingBody, layoutUpdateBody, loginBody, newLayoutBody, settingsBody, staffBookingBody } from '../shared/schemas.js';
+import { bookingPatch, dayLayoutBody, guestBookingBody, layoutUpdateBody, loginBody, newLayoutBody, settingsBody, slipBody, staffBookingBody } from '../shared/schemas.js';
+import { promptpayId, promptpayPayload } from '../shared/promptpay.js';
 import { checkPassword, clearCookie, isStaff, requireStaff, sessionCookie } from './auth.js';
-import { BOOKING_COLS, dayBookings, dayLayout, db, getSettings, lockDate, nextBookingNo, rateLimit, tx } from './db.js';
+import { BOOKING_COLS, dayBookings, dayLayout, db, expireHolds, getSettings, lockDate, nextBookingNo, rateLimit, tx } from './db.js';
 import { eventFor, notify } from './mail.js';
 import { currentGuest, guestRoutes, rememberDetails, requireGuest } from './guest.js';
 import { HttpError, body, clientIp, json } from './http.js';
@@ -18,9 +19,41 @@ const onlineBooking = () => process.env.ONLINE_BOOKING === 'on';
 const requireOnline = () => { if (!onlineBooking()) throw new HttpError(403, 'ยังไม่เปิดรับจองออนไลน์ กรุณาติดต่อร้าน', 'offline'); };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Can some area seat `pax` with tables free for [start, start + STAY)? */
-function seatable(day: Booking[], tables: Table[], start: number, pax: number, s: Settings) {
-  return ZONES.some(z => pax <= zoneMax(s, z) && allocate(z, pax, tables, day, start, STAY) != null);
+/** Can some area seat `pax` with tables free for [start, start + dur)? */
+function seatable(day: Booking[], tables: Table[], start: number, pax: number, s: Settings, dur = STAY) {
+  return ZONES.some(z => pax <= zoneMax(s, z) && allocate(z, pax, tables, day, start, dur) != null);
+}
+
+type Event = NonNullable<ReturnType<typeof eventOn>>;
+/** Event day: the sitting starting at `time` (400 if none). Other days: `time` must be an online slot. Returns the table time. */
+function slotFor(s: Settings, date: string, time: number): { ev: Event | null; dur: number } {
+  const ev = eventOn(s, date);
+  if (ev) {
+    const sit = ev.sittings.find(x => x.start === time);
+    if (!sit) throw new HttpError(400, 'กรุณาเลือกรอบที่เปิดจอง', 'sitting');
+    return { ev, dur: sit.end - sit.start };
+  }
+  if (!GUEST_SLOTS.includes(time)) throw new HttpError(400, 'invalid time');
+  return { ev: null, dur: STAY };
+}
+
+/** The guest's set menus checked against the event: known menus, one set per guest. Copies names and prices onto the booking. */
+function pickMenus(ev: Event, picks: { id: string; qty: number }[] | undefined, pax: number): MenuPick[] {
+  const out: MenuPick[] = [];
+  for (const p of picks || []) {
+    const m = ev.menus.find(x => x.id === p.id);
+    if (!m) throw new HttpError(400, 'เมนูที่เลือกมีการเปลี่ยนแปลง กรุณาเลือกใหม่', 'menu');
+    const had = out.find(x => x.id === m.id);
+    if (had) had.qty += p.qty; else out.push({ id: m.id, name: m.name, qty: p.qty, price: m.price, deposit: m.deposit });
+  }
+  if (out.reduce((a, x) => a + x.qty, 0) !== pax) throw new HttpError(400, `กรุณาเลือกเซ็ตเมนูให้ครบ ${pax} ที่ (ท่านละ 1 เซ็ต)`, 'menu-count');
+  return out;
+}
+
+/** PromptPay QR payload for a booking's deposit, or null when nothing is due or the restaurant's PromptPay isn't set. */
+function payQr(b: Booking, s: Settings) {
+  if (b.status !== 'pending' || b.deposit || !b.minSpend || !promptpayId(s.promptpay.id)) return null;
+  return promptpayPayload(s.promptpay.id, b.minSpend);
 }
 
 /** Email for a saved booking, with table names from that day's layout. Never throws. */
@@ -48,18 +81,21 @@ function guestView(b: Booking, tables: Table[]) {
   const sp = b.phone.indexOf(' ');
   return {
     no: b.no, date: b.date, time: b.start, dur: b.dur, pax: b.pax, status: b.status, zone: t ? tableZone(t) : null,
-    minSpend: b.minSpend, paid: !!b.deposit, canChange: guestCanChange(b, today, now),
+    minSpend: b.minSpend, paid: !!b.deposit, canCancel: guestCanChange(b, today, now),
+    // Event bookings (set menus, deposit) are changed through the restaurant; they can still be cancelled while unpaid.
+    canChange: !b.menu && guestCanChange(b, today, now),
+    menu: b.menu, payBy: b.payBy, slip: !!b.slipAt,
     name: b.name, cc: sp > 0 ? b.phone.slice(0, sp) : '+66', phone: sp > 0 ? b.phone.slice(sp + 1) : b.phone, email: b.email || '',
     contact: b.contactVia || 'LINE', note: b.note, diets: b.diets, spice: b.spice || '',
   };
 }
 
 /** Reasons a guest booking can't go ahead at date/time; throws the guest-facing error. Returns the tables and Minimum Spending. */
-function placeGuest(g: { date: string; time: number; pax: number; zone: Zone }, day: Booking[], tables: Table[], capacity: Capacity, s: Settings) {
-  if (peakIn(day, g.time, g.time + STAY) + g.pax > capacity.total) throw new HttpError(409, 'ขออภัย เวลานี้เต็มแล้ว กรุณาเลือกเวลาอื่น', 'time-full');
+function placeGuest(g: { date: string; time: number; pax: number; zone: Zone }, dur: number, day: Booking[], tables: Table[], capacity: Capacity, s: Settings) {
+  if (peakIn(day, g.time, g.time + dur) + g.pax > capacity.total) throw new HttpError(409, 'ขออภัย เวลานี้เต็มแล้ว กรุณาเลือกเวลาอื่น', 'time-full');
   const minSpend = minSpendFor(s, g.zone, g.pax, g.date);
   if (minSpend == null) throw new HttpError(409, 'กลุ่มขนาดนี้กรุณาติดต่อร้านทาง LINE', 'group');
-  const picked = allocate(g.zone, g.pax, tables, day, g.time, STAY);
+  const picked = allocate(g.zone, g.pax, tables, day, g.time, dur);
   if (!picked) throw new HttpError(409, 'ขออภัย โซนนี้เต็มแล้วในเวลานี้ กรุณาเลือกโซนหรือเวลาอื่น', 'area-full');
   return { picked, minSpend };
 }
@@ -76,7 +112,13 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^logout$/, async req => json({ staff: false }, 200, { 'set-cookie': clearCookie(req) })],
 
   // ---------- public (guest booking page) ----------
-  ['GET', /^public\/config$/, async () => json({ online: onlineBooking() })],
+  ['GET', /^public\/config$/, async () => {
+    // Upcoming event days, for the banner on the guest page.
+    const { today } = venueNow();
+    const s = await getSettings(db);
+    const events = s.holidays.filter(h => h.date >= today && h.date < addDays(today, GUEST_DAYS) && eventOn(s, h.date)).map(h => ({ date: h.date, name: h.name }));
+    return json({ online: onlineBooking(), events });
+  }],
   ...guestRoutes(requireOnline),
   ['GET', /^public\/availability$/, async (req, _p, url) => {
     requireOnline();
@@ -84,34 +126,47 @@ const routes: [string, RegExp, Handler][] = [
     if (!DATE.test(date) || !Number.isInteger(pax) || pax < 1) throw new HttpError(400, 'invalid date or pax');
     const { today, now } = venueNow();
     const open = date >= today && date < addDays(today, GUEST_DAYS);
-    if (!open) return json({ date, slots: GUEST_SLOTS.map(t => ({ time: t, ok: false })), fits: true });
+    if (!open) return json({ date, slots: GUEST_SLOTS.map(t => ({ time: t, ok: false })), fits: true, event: null });
+    await expireHolds(db, date);
     const [all, { capacity, tables }, s, excl] = await Promise.all([dayBookings(db, date), dayLayout(db, date), getSettings(db), ownExcl(req, url)]);
     const day = all.filter(b => b.id !== excl);
-    const slots = GUEST_SLOTS.map(t => ({ time: t, ok: !(date === today && t <= now + GUEST_LEAD_MIN) && peakIn(day, t, t + STAY) + pax <= capacity.total && seatable(day, tables, t, pax, s) }));
+    const free = (t: number, dur: number) => !(date === today && t <= now + GUEST_LEAD_MIN) && peakIn(day, t, t + dur) + pax <= capacity.total && seatable(day, tables, t, pax, s, dur);
     // Can any area ever seat this party online? If not, the page asks the guest to contact the restaurant instead of showing "full".
     const fits = ZONES.some(z => pax <= zoneMax(s, z) && zoneFits(tables, z, pax));
-    return json({ date, slots, fits });
+    // Event day: sittings and set menus instead of the usual half-hourly slots.
+    const ev = eventOn(s, date);
+    if (ev) return json({ date, slots: [], fits, event: {
+      name: ev.name, detail: ev.detail, payMin: ev.payMin,
+      sittings: ev.sittings.map(x => ({ start: x.start, end: x.end, ok: free(x.start, x.end - x.start) })),
+      menus: ev.menus.map(m => ({ id: m.id, name: m.name, detail: m.detail, price: m.price, deposit: m.deposit })),
+    } });
+    const slots = GUEST_SLOTS.map(t => ({ time: t, ok: free(t, STAY) }));
+    return json({ date, slots, fits, event: null });
   }],
   // Areas for the guest: the plan (tables without any booking details) and, per area, whether the party fits at that time.
   ['GET', /^public\/areas$/, async (req, _p, url) => {
     requireOnline();
     const date = url.searchParams.get('date') || '', time = Number(url.searchParams.get('time')), pax = Number(url.searchParams.get('pax'));
-    if (!DATE.test(date) || !GUEST_SLOTS.includes(time) || !Number.isInteger(pax) || pax < 1) throw new HttpError(400, 'invalid date, time or pax');
+    if (!DATE.test(date) || !Number.isInteger(time) || !Number.isInteger(pax) || pax < 1) throw new HttpError(400, 'invalid date, time or pax');
+    await expireHolds(db, date);
     const [all, { tables }, s, excl] = await Promise.all([dayBookings(db, date), dayLayout(db, date), getSettings(db), ownExcl(req, url)]);
+    const { ev, dur } = slotFor(s, date, time);
     const day = all.filter(b => b.id !== excl);
     const areas = ZONES.map(z => {
-      const max = zoneMax(s, z), price = minSpendFor(s, z, pax, date);
+      // Event days: the set-menu deposit replaces the area's Minimum Spending.
+      const max = zoneMax(s, z), price = ev ? 0 : minSpendFor(s, z, pax, date);
       // Reason as a code; the guest page words it in the guest's language.
       // Smallest party the area can seat (e.g. 2 where there are no single seats).
       const min = Array.from({ length: max }, (_, i) => i + 1).find(n => zoneFits(tables, z, n)) ?? 0;
       const why = pax > max ? 'max' : min && pax < min ? 'min' : !zoneFits(tables, z, pax) ? 'size'
-        : allocate(z, pax, tables, day, time, STAY) == null ? 'full' : null;
+        : allocate(z, pax, tables, day, time, dur) == null ? 'full' : null;
       return { zone: z, ok: !why, why, min, max, price: why ? null : price };
     });
     return json({
       tables: tables.map(t => ({ id: t.id, label: t.label, floor: t.floor, x: t.x, y: t.y, seats: t.seats, shape: t.shape, chairs: t.chairs, rot: t.rot, zone: tableZone(t) })),
       areas,
       holiday: isHoliday(s, date),
+      event: !!ev,
     });
   }],
   ['POST', /^public\/bookings$/, async req => {
@@ -124,22 +179,30 @@ const routes: [string, RegExp, Handler][] = [
     if (g.date === today && g.time <= now + GUEST_LEAD_MIN) throw new HttpError(400, 'เวลานี้ผ่านไปแล้ว กรุณาเลือกเวลาอื่น', 'past');
     const note = [g.occasion !== 'ไม่มี' ? g.occasion : '', g.note].filter(Boolean).join(' · ');
     const s = await getSettings(db);
+    const { ev, dur } = slotFor(s, g.date, g.time);
+    const menu = ev ? pickMenus(ev, g.menus, g.pax) : null;
     const b = await tx(async q => {
       await lockDate(q, g.date);
+      if (ev) await expireHolds(q, g.date);
       const [day, { capacity, tables }] = await Promise.all([dayBookings(q, g.date), dayLayout(q, g.date)]);
-      const { picked, minSpend } = placeGuest(g, day, tables, capacity, s);
-      // No Minimum Spending: confirmed straight away. Otherwise reserved until the guest pays.
-      const status = minSpend > 0 ? 'pending' : 'confirmed';
+      const placed = placeGuest(g, dur, day, tables, capacity, s);
+      // Event day: the set-menu deposit is due, within the event's payment time. Other days: the area's Minimum Spending.
+      const due = menu ? menuDeposit(menu) : placed.minSpend;
+      // Nothing to pay: confirmed straight away. Otherwise reserved until the guest pays.
+      const status = due > 0 ? 'pending' : 'confirmed';
+      const payMin = ev && due > 0 ? ev.payMin : null;
       const no = await nextBookingNo(q, g.date);
       const [row] = await q.query<Booking>(
-        `insert into bookings (id, date, name, pax, start_min, dur, channel, phone, email, contact_via, note, tables, status, min_spend, diets, spice, guest_id)
-         values ($1,$2,$3,$4,$5,$6,'Online',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning ${BOOKING_COLS}`,
-        [no, g.date, `${g.first} ${g.last}`.trim(), g.pax, g.time, STAY, `${g.cc} ${g.phone}`, g.email || null, g.contact, note, picked.map(t => t.id), status, minSpend || null, g.diets, g.spice || null, me.id]);
+        `insert into bookings (id, date, name, pax, start_min, dur, channel, phone, email, contact_via, note, tables, status, min_spend, diets, spice, guest_id, menu, pay_by)
+         values ($1,$2,$3,$4,$5,$6,'Online',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
+           case when $18::int is null then null else now() + make_interval(mins => $18::int) end) returning ${BOOKING_COLS}`,
+        [no, g.date, `${g.first} ${g.last}`.trim(), g.pax, g.time, dur, `${g.cc} ${g.phone}`, g.email || null, g.contact, note, placed.picked.map(t => t.id), status, due || null, g.diets, g.spice || null, me.id,
+          menu ? JSON.stringify(menu) : null, payMin]);
       return row;
     });
     await rememberDetails(me.id, g).catch(e => console.error('remember details failed', e));
     await mail('created', b, s);
-    return json({ no: b.no, date: b.date, time: b.start, pax: b.pax, minSpend: b.minSpend, status: b.status }, 201);
+    return json({ no: b.no, date: b.date, time: b.start, dur: b.dur, pax: b.pax, minSpend: b.minSpend, status: b.status, payBy: b.payBy }, 201);
   }],
 
   // ---------- guest: my bookings ----------
@@ -161,15 +224,17 @@ const routes: [string, RegExp, Handler][] = [
     if (g.date === today && g.time <= now + GUEST_LEAD_MIN) throw new HttpError(400, 'เวลานี้ผ่านไปแล้ว กรุณาเลือกเวลาอื่น', 'past');
     const note = [g.occasion !== 'ไม่มี' ? g.occasion : '', g.note].filter(Boolean).join(' · ');
     const s = await getSettings(db);
+    // An event day has its own sittings, set menus and deposit: book it afresh instead of moving a booking onto it.
+    if (slotFor(s, g.date, g.time).ev) throw new HttpError(409, 'วันที่นี้เป็นงานพิเศษ กรุณายกเลิกการจองเดิมแล้วจองรอบพิเศษใหม่', 'event');
     const b = await tx(async q => {
       const [peek] = await q.query<{ date: string }>(`select date::text as date from bookings where id = $1 and guest_id = $2`, [no, me.id]);
       if (!peek) throw new HttpError(404, 'ไม่พบการจองนี้', 'not-found');
       // Lock both days in a fixed order (the same as staff edits) before touching the row.
       for (const d of [...new Set([peek.date, g.date])].sort()) await lockDate(q, d);
       const [cur] = await q.query<Booking>(`select ${BOOKING_COLS} from bookings where id = $1 and guest_id = $2 for update`, [no, me.id]);
-      if (!cur || !guestCanChange(cur, today, now)) throw new HttpError(409, 'การจองนี้แก้ไขออนไลน์ไม่ได้แล้ว กรุณาติดต่อร้านทาง LINE', 'locked');
+      if (!cur || cur.menu || !guestCanChange(cur, today, now)) throw new HttpError(409, 'การจองนี้แก้ไขออนไลน์ไม่ได้แล้ว กรุณาติดต่อร้านทาง LINE', 'locked');
       const [all, { capacity, tables }] = await Promise.all([dayBookings(q, g.date), dayLayout(q, g.date)]);
-      const { picked, minSpend } = placeGuest(g, all.filter(x => x.id !== cur.id), tables, capacity, s);
+      const { picked, minSpend } = placeGuest(g, STAY, all.filter(x => x.id !== cur.id), tables, capacity, s);
       const status = minSpend > 0 ? 'pending' : 'confirmed';
       const [row] = await q.query<Booking>(
         `update bookings set date = $2, pax = $3, start_min = $4, dur = $5, name = $6, phone = $7, email = $8, contact_via = $9, note = $10,
@@ -195,19 +260,53 @@ const routes: [string, RegExp, Handler][] = [
     await mail('cancelled', b);
     return json({ ok: true });
   }],
+  // Deposit for an event booking: amount, deadline, PromptPay QR and whether a slip was sent.
+  ['GET', /^public\/my-bookings\/([\w-]+)\/pay$/, async (req, [no]) => {
+    const me = await requireGuest(req);
+    const [peek] = await db.query<{ date: string }>(`select date::text as date from bookings where id = $1 and guest_id = $2`, [no, me.id]);
+    if (!peek) throw new HttpError(404, 'ไม่พบการจองนี้', 'not-found');
+    await expireHolds(db, peek.date);
+    const [[b], s] = await Promise.all([db.query<Booking>(`select ${BOOKING_COLS} from bookings where id = $1`, [no]), getSettings(db)]);
+    return json({
+      no: b.no, date: b.date, time: b.start, dur: b.dur, pax: b.pax, status: b.status, due: b.minSpend, paid: !!b.deposit,
+      payBy: b.payBy, slip: !!b.slipAt, menu: b.menu, qr: payQr(b, s), payee: s.promptpay.name,
+    });
+  }],
+  ['POST', /^public\/my-bookings\/([\w-]+)\/slip$/, async (req, [no]) => {
+    const me = await requireGuest(req);
+    const { image } = await body(req, slipBody);
+    await rateLimit('slip:' + me.id, 10, 60 * 60);
+    await tx(async q => {
+      const [cur] = await q.query<Booking>(`select ${BOOKING_COLS} from bookings where id = $1 and guest_id = $2 for update`, [no, me.id]);
+      if (!cur) throw new HttpError(404, 'ไม่พบการจองนี้', 'not-found');
+      if (cur.status !== 'pending' || cur.deposit) throw new HttpError(409, 'การจองนี้ไม่ได้รอชำระแล้ว', 'not-due');
+      if (cur.payBy && !cur.slipAt && new Date(cur.payBy).getTime() < Date.now()) throw new HttpError(409, 'หมดเวลาชำระมัดจำแล้ว กรุณาติดต่อร้านทาง LINE', 'expired');
+      await q.query(`insert into slips (booking_id, image) values ($1, $2) on conflict (booking_id) do update set image = excluded.image, at = now()`, [cur.id, image]);
+      await q.query(`update bookings set slip_at = now(), updated_at = now() where id = $1`, [cur.id]);
+    });
+    return json({ ok: true });
+  }],
 
   // ---------- staff ----------
   ['GET', /^bookings$/, async (req, _p, url) => {
     requireStaff(req);
     const from = url.searchParams.get('from') || '', to = url.searchParams.get('to') || '';
     if (!DATE.test(from) || !DATE.test(to)) throw new HttpError(400, 'from/to required');
+    await expireHolds(db);
     const rows = await db.query<Booking>(`select ${BOOKING_COLS} from bookings where date between $1 and $2 order by date, start_min`, [from, to]);
     return json({ bookings: rows });
   }],
   ['GET', /^bookings\/pending$/, async req => {
     requireStaff(req);
+    await expireHolds(db);
     const rows = await db.query<Booking>(`select ${BOOKING_COLS} from bookings where status = 'pending' and date >= $1 order by date, start_min`, [venueNow().today]);
     return json({ bookings: rows });
+  }],
+  ['GET', /^bookings\/([\w-]+)\/slip$/, async (req, [id]) => {
+    requireStaff(req);
+    const [r] = await db.query<{ image: string; at: string }>(`select image, at from slips where booking_id = $1`, [id]);
+    if (!r) throw new HttpError(404, 'ยังไม่มีสลิป');
+    return json(r);
   }],
   ['POST', /^bookings$/, async req => {
     requireStaff(req);

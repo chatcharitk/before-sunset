@@ -1,4 +1,4 @@
-import type { Booking, Capacity, Channel, Deposit, Layout, Settings, Status, Zone } from './types';
+import type { Booking, Capacity, Channel, Deposit, Layout, MenuPick, SetMenu, Settings, Status, Zone } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code?: string) { super(message); }
@@ -41,10 +41,22 @@ export interface GuestMe { name: string; email: string | null; via: 'line' | 'em
 /** A booking on the guest's "My bookings" list. */
 export interface MyBooking {
   no: string; date: string; time: number; dur: number; pax: number; status: string; zone: Zone | null;
-  minSpend: number | null; paid: boolean; canChange: boolean;
+  minSpend: number | null; paid: boolean;
+  /** Change online (not for event bookings) / cancel online. */
+  canChange: boolean; canCancel: boolean;
+  /** Event bookings: sets picked, deposit deadline, slip sent. */
+  menu: MenuPick[] | null; payBy: string | null; slip: boolean;
   name: string; cc: string; phone: string; email: string; contact: string; note: string; diets: string[]; spice: string;
 }
-export interface GuestAreas { tables: GuestTable[]; areas: GuestArea[]; holiday: boolean }
+export interface GuestAreas { tables: GuestTable[]; areas: GuestArea[]; holiday: boolean; event: boolean }
+/** An event day on the guest page: its sittings (free for this party or not) and set menus. */
+export interface GuestEvent { name: string; detail: string; payMin: number; sittings: { start: number; end: number; ok: boolean }[]; menus: SetMenu[] }
+/** Deposit of an event booking: amount, deadline, PromptPay QR payload (null = pay through the restaurant) and slip. */
+export interface PayInfo {
+  no: string; date: string; time: number; dur: number; pax: number; status: string; due: number | null; paid: boolean;
+  payBy: string | null; slip: boolean; menu: MenuPick[] | null; qr: string | null; payee: string;
+}
+type Booked = { no: string; date: string; time: number; dur?: number; pax: number; minSpend: number | null; status: string; payBy?: string | null };
 export interface NewBooking { date: string; name: string; pax: number; start: number; dur: number; channel: string; phone: string; note: string; email?: string; status?: 'pending' | 'confirmed' | 'seated'; tables?: string[]; minSpend?: number | null }
 
 export const api = {
@@ -68,17 +80,20 @@ export const api = {
   saveSettings: (s: Settings) => req<{ settings: Settings }>('PUT', 'settings', s),
   setDayLayout: (date: string, layoutId: string) => req<{ ok: true }>('PUT', `day-layouts/${date}`, { layoutId }),
 
-  publicConfig: () => req<{ online: boolean }>('GET', 'public/config'),
+  publicConfig: () => req<{ online: boolean; events: { date: string; name: string }[] }>('GET', 'public/config'),
   me: () => req<{ guest: GuestMe | null; line: boolean }>('GET', 'public/me'),
   signup: (email: string, password: string) => req<{ ok: true }>('POST', 'public/signup', { email, password }),
   guestLogin: (email: string, password: string) => req<{ ok: true }>('POST', 'public/login', { email, password }),
   guestLogout: () => req<{ ok: true }>('POST', 'public/logout', {}),
   forgot: (email: string, lang: string) => req<{ ok: true }>('POST', 'public/forgot', { email, lang }),
   resetPw: (token: string, password: string) => req<{ ok: true }>('POST', 'public/reset', { token, password }),
-  availability: (date: string, pax: number, excl = '') => req<{ date: string; slots: Slot[]; fits: boolean }>('GET', `public/availability?date=${date}&pax=${pax}${excl ? '&excl=' + encodeURIComponent(excl) : ''}`),
+  availability: (date: string, pax: number, excl = '') => req<{ date: string; slots: Slot[]; fits: boolean; event: GuestEvent | null }>('GET', `public/availability?date=${date}&pax=${pax}${excl ? '&excl=' + encodeURIComponent(excl) : ''}`),
   guestAreas: (date: string, time: number, pax: number, excl = '') => req<GuestAreas>('GET', `public/areas?date=${date}&time=${time}&pax=${pax}${excl ? '&excl=' + encodeURIComponent(excl) : ''}`),
   myBookings: () => req<{ bookings: MyBooking[] }>('GET', 'public/my-bookings'),
-  changeMine: (no: string, g: unknown) => req<{ no: string; date: string; time: number; pax: number; minSpend: number | null; status: string }>('PUT', `public/my-bookings/${encodeURIComponent(no)}`, g),
+  changeMine: (no: string, g: unknown) => req<Booked>('PUT', `public/my-bookings/${encodeURIComponent(no)}`, g),
   cancelMine: (no: string) => req<{ ok: true }>('POST', `public/my-bookings/${encodeURIComponent(no)}/cancel`),
-  guestBook: (g: unknown) => req<{ no: string; date: string; time: number; pax: number; minSpend: number | null; status: string }>('POST', 'public/bookings', g),
+  guestBook: (g: unknown) => req<Booked>('POST', 'public/bookings', g),
+  payInfo: (no: string) => req<PayInfo>('GET', `public/my-bookings/${encodeURIComponent(no)}/pay`),
+  sendSlip: (no: string, image: string) => req<{ ok: true }>('POST', `public/my-bookings/${encodeURIComponent(no)}/slip`, { image }),
+  slip: (id: string) => req<{ image: string; at: string }>('GET', `bookings/${encodeURIComponent(id)}/slip`),
 };

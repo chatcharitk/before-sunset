@@ -81,3 +81,13 @@ create table if not exists guest_tokens (
   kind        text not null,
   expires     timestamptz not null
 );
+
+-- v5: event days (New Year's Eve…): set menus picked, deposit deadline and the guest's payment slip.
+alter table bookings add column if not exists menu jsonb;
+alter table bookings add column if not exists pay_by timestamptz;
+alter table bookings add column if not exists slip_at timestamptz;
+create table if not exists slips (
+  booking_id  text primary key references bookings(id) on delete cascade,
+  image       text not null,               -- data URL (JPEG, resized on the guest's phone)
+  at          timestamptz not null default now()
+);

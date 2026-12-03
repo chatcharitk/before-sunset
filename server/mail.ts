@@ -2,7 +2,7 @@
 // otherwise skipped, so the booking itself never fails because of email.
 import type { Booking, MailEvent, Settings } from '../shared/types.js';
 import { HALAL_EN, TERMS, VENUE } from '../shared/venue.js';
-import { hm } from '../shared/rules.js';
+import { hm, menuText } from '../shared/rules.js';
 
 const SUBJECT: Record<MailEvent, string> = {
   created: 'ได้รับการจองแล้ว · Booking received',
@@ -13,7 +13,7 @@ const SUBJECT: Record<MailEvent, string> = {
 };
 
 const STATUS_TEXT: Record<Booking['status'], string> = {
-  pending: 'สำรองโต๊ะไว้ รอชำระยอดใช้จ่ายขั้นต่ำ · Reserved, awaiting Minimum Spending payment',
+  pending: 'สำรองโต๊ะไว้ รอชำระ · Reserved, awaiting payment',
   confirmed: 'ยืนยันแล้ว · Confirmed',
   seated: 'Check in แล้ว · Checked in',
   done: 'เสร็จแล้ว · Completed',
@@ -34,7 +34,9 @@ function html(b: Booking, tablesText: string, forAdmin: boolean) {
     ['ชื่อ · Name', b.name],
   ];
   if (tablesText) rows.push(['โต๊ะ · Table', tablesText]);
-  if (b.minSpend) rows.push(['ยอดใช้จ่ายขั้นต่ำ · Minimum Spending', baht(b.minSpend) + (b.deposit ? ' · ชำระแล้ว / paid' : '')]);
+  if (b.menu) rows.push(['เซ็ตเมนู · Set menus', menuText(b.menu)]);
+  if (b.minSpend) rows.push(b.menu ? ['มัดจำ · Deposit', baht(b.minSpend) + (b.deposit ? ' · ชำระแล้ว / paid' : '')]
+    : ['ยอดใช้จ่ายขั้นต่ำ · Minimum Spending', baht(b.minSpend) + (b.deposit ? ' · ชำระแล้ว / paid' : '')]);
   if (forAdmin) rows.push(['ติดต่อ · Contact', `${b.phone}${b.email ? ' · ' + b.email : ''}${b.contactVia ? ' · ' + b.contactVia : ''}`]);
   if (b.diets.length || b.spice) rows.push(['อาหาร · Food', [...b.diets, b.spice].filter(Boolean).join(', ')]);
   if (b.note) rows.push(['หมายเหตุ · Note', b.note]);

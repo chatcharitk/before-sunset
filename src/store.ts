@@ -318,14 +318,14 @@ class Store {
   /** Minimum Spending received: record it and confirm a reserved booking. */
   recordPayment(b: Booking, amt: number, method = 'โอนเงิน') {
     this.saveB(b.id, { deposit: { amt, method }, minSpend: b.minSpend ?? amt, ...(b.status === 'pending' ? { status: 'confirmed' as const } : {}) });
-    this.say(`${b.name} · รับชำระยอดใช้จ่ายขั้นต่ำ ${fmtB(amt)} แล้ว`);
+    this.say(`${b.name} · รับ${b.menu ? 'มัดจำ' : 'ชำระยอดใช้จ่ายขั้นต่ำ'} ${fmtB(amt)} แล้ว`);
   }
 
   /** Walk-in seated now at a table. */
   /** Seats a walk-in now for `maxDur` minutes at most (up to the table's next booking). */
   async walkIn(tid: string, pax: number, name: string, maxDur = STAY) {
     const date = clock.today, start = Math.max(OPEN, Math.floor(clock.now / 15) * 15), dur = clampDur(start, Math.min(STAY, maxDur));
-    const trial = { id: '', no: '', date, name: name || 'Walk-in', pax, start, dur, channel: 'Walk-in', phone: '—', email: null, contactVia: null, note: '', tables: [tid], status: 'seated', deposit: null, minSpend: null, diets: [], spice: null } as Booking;
+    const trial = { id: '', no: '', date, name: name || 'Walk-in', pax, start, dur, channel: 'Walk-in', phone: '—', email: null, contactVia: null, note: '', tables: [tid], status: 'seated', deposit: null, minSpend: null, diets: [], spice: null, menu: null, payBy: null, slipAt: null } as Booking;
     const err = this.check(trial); if (err) { this.say(err); return false; }
     this.setState({ busy: true });
     try {
