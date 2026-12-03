@@ -124,7 +124,8 @@ const routes: [string, RegExp, Handler][] = [
     const { today } = venueNow();
     const s = await getSettings(db);
     const events = s.holidays.filter(h => h.date >= today && h.date < addDays(today, GUEST_DAYS) && eventOn(s, h.date)).map(h => ({ date: h.date, name: h.name }));
-    return json({ online: onlineBooking(), events, days: s.online });
+    // Largest party the guest page lets them pick: the biggest area maximum set in Settings.
+    return json({ online: onlineBooking(), events, days: s.online, maxPax: Math.max(1, ...ZONES.map(z => zoneMax(s, z))) });
   }],
   ...guestRoutes(requireOnline),
   ['GET', /^public\/availability$/, async (req, _p, url) => {

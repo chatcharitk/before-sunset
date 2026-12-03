@@ -151,6 +151,8 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
   const [events, setEvents] = useState<{ date: string; name: string }[]>([]);
   /** Days the restaurant opened for online booking (event days are always open). Null until loaded. */
   const [days, setDays] = useState<BookDays | null>(null);
+  /** Largest party any area takes online (the areas' maximums in Settings). */
+  const [maxPax, setMaxPax] = useState(8);
   const closedDay = (d: string, list = events, rule = days) => !!rule && !bookableDay(rule, d, list.some(e => e.date === d));
   /** Open days in the booking window, in order. */
   const openDays = (list = events, rule = days) => Array.from({ length: GUEST_DAYS }, (_, i) => addD(clock.today, i)).filter(d => d >= firstDay() && !closedDay(d, list, rule));
@@ -158,6 +160,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
     api.publicConfig().then(c => {
       const list = c.events || [], rule = c.days || { mode: 'all' as const, week: [0, 1, 2, 3, 4, 5, 6] };
       setEvents(list); setDays(rule);
+      if (c.maxPax) { const m = Math.min(GUEST_MAX_PAX, c.maxPax); setMaxPax(m); setGState(x => (x.pax > m ? { ...x, pax: m, time: null, end: null } : x)); }
       // Today isn't open: start on the first day that is (e.g. the next event day).
       const first = openDays(list, rule)[0];
       if (first) setGState(x => (x.step === 1 && closedDay(x.date, list, rule) ? { ...x, date: first, time: null, end: null, menus: {} } : x));
@@ -287,6 +290,8 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
     [t.rowTime, (g.time != null && end != null ? `${hm(g.time)}–${hm(end)}` : '') + (ev ? '' : ' · ' + t.hold)], [t.rowPax, t.pax(g.pax)], [t.rowZone, zoneText], [t.rowName, fullName],
     ...(ev ? [[t.ev.rowMenu, picks.map(m => `${m.name} ×${m.qty}`).join(', ')], [t.ev.rowDeposit, deposit ? baht(deposit) : t.ev.noDeposit]] as [string, string][] : [])];
   const back = g.step === 2 || g.step === 3;
+  /** A new event booking that still has to be paid: step 4 shows only the payment. */
+  const payStep = !!ev && !!g.minSpend && !editing;
   /** Amber note asking the guest to contact the restaurant's admin (with the LINE button once the restaurant's link is set). */
   const adminNote = (text: string) => (
     <div role="status" style={{ display: 'grid', gap: 10, fontSize: 13, color: '#6B4A12', background: '#FBF0DC', border: '1px solid #EBD3A6', borderRadius: 12, padding: '12px 14px', lineHeight: 1.6 }}>
@@ -366,11 +371,11 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                 <button onClick={() => setGState(x => ({ ...x, pax: Math.max(1, x.pax - 1), time: null, end: null }))} aria-label={t.less} style={round}>−</button>
                 <span style={{ fontWeight: 600, fontSize: 22, minWidth: 24, textAlign: 'center' }}>{g.pax}</span>
-                <button onClick={() => setGState(x => ({ ...x, pax: Math.min(GUEST_MAX_PAX, x.pax + 1), time: null, end: null }))} disabled={g.pax >= GUEST_MAX_PAX} aria-label={t.more} style={{ ...round, opacity: g.pax >= GUEST_MAX_PAX ? 0.35 : 1, cursor: g.pax >= GUEST_MAX_PAX ? 'not-allowed' : 'pointer' }}>+</button>
+                <button onClick={() => setGState(x => ({ ...x, pax: Math.min(maxPax, x.pax + 1), time: null, end: null }))} disabled={g.pax >= maxPax} aria-label={t.more} style={{ ...round, opacity: g.pax >= maxPax ? 0.35 : 1, cursor: g.pax >= maxPax ? 'not-allowed' : 'pointer' }}>+</button>
               </div>
             </div>
             {g.pax === 1 && <span style={{ fontSize: 12, color: '#6B4A12', background: '#FBF0DC', borderRadius: 10, padding: '10px 12px', marginTop: -10, lineHeight: 1.6 }}>{t.soloNote}</span>}
-            {g.pax >= GUEST_MAX_PAX && <div style={{ marginTop: -10 }}>{adminNote(t.maxNote(GUEST_MAX_PAX))}</div>}
+            {g.pax >= maxPax && <div style={{ marginTop: -10 }}>{adminNote(t.maxNote(maxPax))}</div>}
             <Section>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                 <span style={h}>{t.date}</span>
@@ -613,10 +618,32 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                 </div>
               ))}
             </div>
-            <button type="button" onClick={() => pickView('mine')} style={{ ...outlineBtn, fontWeight: 600 }}>{t.mine.status}</button>
+            <button type="button" onClick={() => pickView('mine')} style={{ border: 0, borderRadius: 14, minHeight: 52, fontSize: 15, fontWeight: 600, cursor: 'pointer', background: C.ink, color: '#FFFFFF' }}>{t.ev.mine}</button>
           </>
         )}
-        {g.step === 4 && !slipDone && (
+        {/* Event booking waiting for payment: only the payment, as two steps; the booking details fold away. */}
+        {g.step === 4 && !slipDone && payStep && ev && (
+          <>
+            <div style={{ display: 'grid', gap: 8, justifyItems: 'center', textAlign: 'center', paddingTop: 4 }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: '#1E5E57', background: '#E3EFEA', borderRadius: 20, padding: '4px 12px' }}>✓ {t.ev.held}</span>
+              <span style={{ fontWeight: 600, fontSize: 24, lineHeight: 1.25 }}>{t.ev.payTitle}</span>
+              <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.6, maxWidth: 340 }}>{t.ev.payRule(ev.payMin)}</span>
+            </div>
+            <details style={{ border: `1px solid ${C.line}`, borderRadius: 14, padding: '0 16px' }}>
+              <summary style={{ cursor: 'pointer', padding: '12px 0', fontSize: 13, display: 'grid', gap: 2, listStyle: 'none' }}>
+                <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span style={{ fontWeight: 600 }}>{t.ev.details} · <span style={{ fontFamily: MONO }}>{g.no}</span></span><span style={{ color: C.muted }}>▾</span></span>
+                <span style={{ color: C.muted }}>{t.fmtD(g.date)}{g.time != null && end != null ? ` · ${hm(g.time)}–${hm(end)}` : ''} · {t.pax(g.pax)}{zoneText ? ' · ' + zoneText : ''}</span>
+              </summary>
+              {confirmRows.filter(([k]) => k !== t.rowStatus && k !== t.rowNo).map(([k, v]) => (
+                <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '10px 0', borderTop: `1px solid ${C.grid}`, fontSize: 13 }}>
+                  <span style={{ color: C.muted, whiteSpace: 'nowrap' }}>{k}</span><span style={{ fontWeight: 500, textAlign: 'right' }}>{v}</span>
+                </div>
+              ))}
+            </details>
+            <PayPanel no={g.no} onExpired={onExpired} onChanged={() => setSlipDone(true)} />
+          </>
+        )}
+        {g.step === 4 && !slipDone && !payStep && (
           <>
             <div style={{ display: 'grid', gap: 10, justifyItems: 'center', textAlign: 'center', paddingTop: 8 }}>
               <span style={{ width: 60, height: 60, borderRadius: 30, background: g.minSpend != null ? '#7A5BA6' : C.teal, color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26 }}>✓</span>
@@ -630,7 +657,6 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                 </div>
               ))}
             </div>
-            {g.minSpend != null && ev && <PayPanel no={g.no} onExpired={onExpired} onChanged={() => setSlipDone(true)} />}
             {g.minSpend != null && !ev && (
               <div style={{ display: 'grid', gap: 8, background: '#EBE3F4', borderRadius: 14, padding: 16 }}>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>{t.pay} <span style={{ fontFamily: MONO }}>{baht(g.minSpend)}</span></span>
@@ -658,13 +684,13 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
           </>
         )}
         {/* Summary and the next-step button at the end of the page (not pinned, so it never covers the content). */}
-        <div style={{ marginTop: 'auto', display: 'grid', gap: 8, paddingTop: 4 }}>
+        {!(g.step === 4 && (payStep || slipDone)) && <div style={{ marginTop: 'auto', display: 'grid', gap: 8, paddingTop: 4 }}>
           {g.step !== 4 && (
             <div style={{ fontSize: 12, color: C.muted }}>{`${t.pax(g.pax)} · ${t.fmtD(g.date)}${g.time != null ? ' · ' + hm(g.time) : ''}${price != null && g.step > 1 ? ` · ${t.minShort} ` + baht(price) : ''}${deposit && g.step === 3 ? ` · ${t.ev.rowDeposit} ${baht(deposit)}` : ''}`}</div>
           )}
           <button onClick={() => btn.on && btn.act()} disabled={!btn.on}
             style={{ border: 0, borderRadius: 14, minHeight: 52, fontSize: 15, fontWeight: 600, cursor: btn.on ? 'pointer' : 'not-allowed', background: btn.on ? (g.step === 4 ? C.ink : C.accent) : C.disabled, color: '#FFFFFF' }}>{btn.label}</button>
-        </div>
+        </div>}
       </div>
 
       {photos && <ViewPhotos zone={photos} t={t} onClose={() => setPhotos(null)} />}

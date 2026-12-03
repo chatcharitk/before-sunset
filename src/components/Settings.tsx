@@ -3,7 +3,7 @@ import type { Holiday, MailEvent, SetMenu, Settings as S, Sitting, Zone } from '
 import { addD, clock, fmtDLong } from '../lib/time';
 import { store, useApp } from '../store';
 import { C, MONO } from '../lib/constants';
-import { CLOSE, DEFAULT_SETTINGS, GUEST_DAYS, OPEN, PAY_MIN, ZONES, ZONE_NAME, hm } from '../../shared/rules';
+import { CLOSE, DEFAULT_SETTINGS, GUEST_DAYS, GUEST_MAX_PAX, OPEN, PAY_MIN, ZONES, ZONE_NAME, hm, zoneMax, zoneSeats } from '../../shared/rules';
 import { promptpayId } from '../../shared/promptpay';
 import { VENUE } from '../../shared/venue';
 import { api } from '../api';
@@ -182,6 +182,12 @@ export default function Settings() {
   const setDayField = (date: string, p: Partial<Holiday>) => setS(x => ({ ...x, holidays: x.holidays.map(h => (h.date === date ? { ...h, ...p } : h)) }));
   const tier = (z: Zone, i: number, k: 'upTo' | 'weekday' | 'holiday', v: number) =>
     setS(x => ({ ...x, pricing: { ...x.pricing, [z]: x.pricing[z].map((t, j) => (j === i ? { ...t, [k]: v } : t)) } }));
+  /** Most guests per online booking in an area = the top Minimum Spending step's "up to". */
+  const setMax = (z: Zone, v: number) => setS(x => {
+    const top = x.pricing[z].reduce((m, t, i, a) => (t.upTo > a[m].upTo ? i : m), 0);
+    return { ...x, pricing: { ...x.pricing, [z]: x.pricing[z].map((t, j) => (j === top ? { ...t, upTo: v } : t)) } };
+  });
+  const daily = app.layouts.daily?.tables || [];
   const email = (p: Partial<S['email']>) => setS(x => ({ ...x, email: { ...x.email, ...p } }));
   const check = (on: boolean, set: () => void, label: string) => (
     <label key={label} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}><input type="checkbox" checked={on} onChange={set} />{label}</label>
@@ -214,6 +220,22 @@ export default function Settings() {
           {s.online.mode !== 'all' && !s.holidays.some(h => h.date >= clock.today && h.sittings?.length && h.menus?.length) && (s.online.mode === 'events' || !s.online.week.length) &&
             <span style={{ fontSize: 12, color: '#9A6A16' }}>ตอนนี้ยังไม่มีวันงานพิเศษที่ตั้งรอบและเซ็ตเมนูไว้ — ลูกค้าจะยังจองออนไลน์ไม่ได้</span>}
         </div>
+        <div style={card}>
+          <span style={{ fontWeight: 600 }}>จำนวนลูกค้าสูงสุดต่อการจองออนไลน์ · แต่ละโซน</span>
+          <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.6 }}>กลุ่มที่ใหญ่กว่าโต๊ะเดียว ระบบจะต่อโต๊ะที่ว่างอยู่ใกล้กันในโซนเดียวกันให้เอง แต่จะไม่เกินจำนวนที่ตั้งไว้ตรงนี้ (และไม่เกินเพดานลูกค้าในร้าน)</span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, auto) 90px 1fr', gap: '8px 12px', alignItems: 'center' }}>
+            {ZONES.map(z => {
+              const max = zoneMax(s, z), seats = zoneSeats(daily, z);
+              return [
+                <span key={z + 'n'} style={{ fontSize: 13, fontWeight: 600 }}>{ZONE_NAME[z]}</span>,
+                <input key={z + 'i'} type="number" min={1} max={GUEST_MAX_PAX} value={max} onChange={e => setMax(z, Math.max(1, Math.min(GUEST_MAX_PAX, Math.round(+e.target.value || 1))))} style={num} aria-label={`จำนวนสูงสุด ${ZONE_NAME[z]}`} />,
+                <span key={z + 'h'} style={{ fontSize: 12, color: seats && max > seats ? C.danger : C.muted }}>
+                  ท่าน{seats ? ` · โต๊ะในโซนรวม ${seats} ที่นั่ง (ผังปกติ)${max > seats ? ' — มากกว่าที่นั่งที่มี จะจองได้ไม่ถึงจำนวนนี้' : ''}` : ''}
+                </span>,
+              ];
+            })}
+          </div>
+        </div>
         {s.online.mode === 'events' && !showMin ? (
           <button onClick={() => setShowMin(true)} style={{ ...small, justifySelf: 'start', color: C.muted }}>ยอดใช้จ่ายขั้นต่ำ (Minimum Spending) ซ่อนไว้ เพราะเปิดจองเฉพาะงานพิเศษ · แสดง</button>
         ) : <div style={card}>
@@ -234,7 +256,7 @@ export default function Settings() {
                 style={{ justifySelf: 'start', border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer' }}>+ เพิ่มขั้น</button>
             </div>
           ))}
-          <span style={{ fontSize: 11, color: C.faint }}>จำนวนคนสูงสุดของขั้นสุดท้าย = จำนวนที่รับจองออนไลน์ได้สูงสุดในโซนนั้น · ยอด 0 = ไม่มียอดขั้นต่ำ (ยืนยันการจองทันที)</span>
+          <span style={{ fontSize: 11, color: C.faint }}>จำนวนคนของขั้นสุดท้าย = จำนวนสูงสุดต่อการจองในโซนนั้น (ช่องด้านบน) · ยอด 0 = ไม่มียอดขั้นต่ำ (ยืนยันการจองทันที)</span>
         </div>}
 
         <div style={card}>

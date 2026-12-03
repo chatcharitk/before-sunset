@@ -1,4 +1,4 @@
-// Deposit for an event booking: PromptPay QR (or the bank account to transfer to) with the amount, the time left to pay, and the payment slip upload.
+// Payment for an event booking, as two steps: 1) transfer (PromptPay QR or the bank account) 2) send the payment slip. Shows the amount and the time left.
 // Used on the "booking received" step and from "My bookings".
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
@@ -68,57 +68,77 @@ export default function PayPanel({ no, onExpired, onChanged }: { no: string; onE
   const left = msLeft != null ? Math.max(0, Math.floor(msLeft / 1000)) : null;
   const byTime = p.payBy ? new Date(p.payBy).toLocaleTimeString(lang === 'th' ? 'th-TH' : lang === 'zh' ? 'zh-CN' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }) : '';
 
+  // Numbered step: what to do first (transfer), then second (send the slip).
+  const step = (n: number, title: string, body: ReactNode) => (
+    <div style={{ display: 'grid', gap: 10, background: '#FFFFFF', borderRadius: 12, padding: 14 }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 700 }}>
+        <span style={{ width: 22, height: 22, borderRadius: 11, background: '#5B3F86', color: '#FFFFFF', fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>{n}</span>{title}
+      </span>
+      {body}
+    </div>
+  );
+  const rows = (list: [string, ReactNode][]) => (
+    <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 12px', fontSize: 13, alignItems: 'center' }}>
+      {list.map(([k, v]) => [<span key={k + 'k'} style={{ color: C.muted }}>{k}</span>, <span key={k + 'v'} style={{ fontWeight: 600 }}>{v}</span>])}
+    </div>
+  );
+  const helpLink = VENUE.line && (
+    <a href={VENUE.line} target="_blank" rel="noopener noreferrer" style={{ justifySelf: 'center', fontSize: 12, color: C.muted, textDecoration: 'underline', textUnderlineOffset: 3 }}>{e.help}</a>
+  );
+  const fileInput = <input ref={file} type="file" accept="image/*" onChange={ev => void send(ev.target.files?.[0])} style={{ display: 'none' }} />;
+
   return (
-    <div style={{ display: 'grid', gap: 12, background: '#EBE3F4', borderRadius: 14, padding: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-        <span style={{ fontSize: 15, fontWeight: 600 }}>{e.payHead}</span>
-        <span style={{ fontFamily: MONO, fontSize: 20, fontWeight: 700 }}>{baht(p.due)}</span>
-      </div>
-      {p.slip ? box('#FFFFFF', '#1E5E57', '✓ ' + e.slipSent) : left != null && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, fontWeight: 600, color: left < 300 ? C.danger : '#5B3F86' }}>
-          <span>{e.by(byTime)}</span><span style={{ fontFamily: MONO }}>{e.left2(Math.floor(left / 60), left % 60)}</span>
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div style={{ display: 'grid', gap: 12, background: '#EBE3F4', borderRadius: 14, padding: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, padding: '2px 2px 0' }}>
+          <span style={{ fontSize: 14, fontWeight: 600 }}>{e.amount}</span>
+          <span style={{ fontFamily: MONO, fontSize: 22, fontWeight: 700 }}>{baht(p.due)}</span>
         </div>
-      )}
-      {p.qr || bank ? (
-        <>
-          {!p.slip && p.qr && (
-            <div style={{ display: 'grid', justifyItems: 'center', gap: 8, background: '#FFFFFF', borderRadius: 12, padding: '14px 12px' }}>
-              <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: 0.5, color: '#113566' }}>PromptPay · พร้อมเพย์</span>
-              {qr ? <img src={qr} alt={`PromptPay QR ${baht(p.due)}`} style={{ width: 220, height: 220, imageRendering: 'pixelated' }} /> : <span style={{ width: 220, height: 220 }} />}
-              <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 12px', fontSize: 13, width: '100%', maxWidth: 260 }}>
-                {p.payee && <><span style={{ color: C.muted }}>{e.to}</span><span style={{ fontWeight: 600 }}>{p.payee}</span></>}
-                <span style={{ color: C.muted }}>{e.amount}</span><span style={{ fontFamily: MONO, fontWeight: 600 }}>{baht(p.due)}</span>
-                <span style={{ color: C.muted }}>{t.rowNo}</span><span style={{ fontFamily: MONO }}>{p.no}</span>
+        {!p.slip && left != null && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, fontWeight: 600, color: left < 300 ? C.danger : '#5B3F86', padding: '0 2px' }}>
+            <span>{e.by(byTime)}</span><span style={{ fontFamily: MONO }}>{e.left2(Math.floor(left / 60), left % 60)}</span>
+          </div>
+        )}
+        {p.slip ? (
+          <>
+            {box('#FFFFFF', '#1E5E57', '✓ ' + e.slipSent)}
+            {fileInput}
+            <button type="button" onClick={() => file.current?.click()} disabled={busy} style={{ ...btn, border: `1px solid ${C.line2}`, background: '#FFFFFF', color: C.ink }}>{busy ? e.uploading : e.reupload}</button>
+          </>
+        ) : p.qr || bank ? (
+          <>
+            {p.qr ? step(1, e.step1Qr, (
+              <div style={{ display: 'grid', justifyItems: 'center', gap: 8 }}>
+                {qr ? <img src={qr} alt={`PromptPay QR ${baht(p.due)}`} style={{ width: 220, height: 220, imageRendering: 'pixelated' }} /> : <span style={{ width: 220, height: 220 }} />}
+                {rows([...(p.payee ? [[e.to, p.payee]] as [string, ReactNode][] : []), [e.amount, baht(p.due)]])}
+                <span style={{ fontSize: 12, color: '#5B3F86', lineHeight: 1.6, textAlign: 'center' }}>{e.scan}</span>
+                {qr && <a href={qr} download={`PromptPay-${p.no}.png`} style={{ ...btn, minHeight: 40, border: `1px solid ${C.line2}`, background: '#FFFFFF', color: C.ink }}>{e.save}</a>}
               </div>
-            </div>
-          )}
-          {!p.slip && p.qr && <span style={{ fontSize: 12, color: '#5B3F86', lineHeight: 1.6 }}>{e.scan}</span>}
-          {!p.slip && p.qr && qr && <a href={qr} download={`PromptPay-${p.no}.png`} style={{ ...btn, border: `1px solid ${C.line2}`, background: '#FFFFFF', color: C.ink }}>{e.save}</a>}
-          {!p.slip && !p.qr && bank && (
-            <div style={{ display: 'grid', gap: 10, background: '#FFFFFF', borderRadius: 12, padding: '14px 14px' }}>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>{e.transfer}</span>
-              <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 12px', fontSize: 13, alignItems: 'center' }}>
-                <span style={{ color: C.muted }}>{t.bank}</span><span style={{ fontWeight: 600 }}>{lang === 'th' ? VENUE.bank.bank : VENUE.bank.bankEn}{VENUE.bank.type ? ` · ${VENUE.bank.type}` : ''}</span>
-                <span style={{ color: C.muted }}>{t.accName}</span><span style={{ fontWeight: 600 }}>{VENUE.bank.account}</span>
-                <span style={{ color: C.muted }}>{t.accNo}</span>
+            )) : step(1, e.step1, rows([
+              [t.bank, (lang === 'th' ? VENUE.bank.bank : VENUE.bank.bankEn) + (VENUE.bank.type ? ` · ${VENUE.bank.type}` : '')],
+              [t.accName, VENUE.bank.account],
+              [t.accNo, (
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span style={{ fontFamily: MONO, fontWeight: 700, fontSize: 17, letterSpacing: 0.5 }}>{VENUE.bank.no}</span>
                   <button type="button" onClick={() => void copy()} style={{ border: `1px solid ${C.line2}`, background: copied ? '#E3EFEA' : '#FFFFFF', color: copied ? '#1E5E57' : C.ink, borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{copied ? '✓ ' + e.copied : e.copy}</button>
                 </span>
-                <span style={{ color: C.muted }}>{e.amount}</span><span style={{ fontFamily: MONO, fontWeight: 700, fontSize: 17 }}>{baht(p.due)}</span>
-                <span style={{ color: C.muted }}>{t.rowNo}</span><span style={{ fontFamily: MONO }}>{p.no}</span>
-              </div>
-              <span style={{ fontSize: 12, color: '#5B3F86', lineHeight: 1.6 }}>{e.transferNote}</span>
-            </div>
-          )}
-          <input ref={file} type="file" accept="image/*" onChange={ev => void send(ev.target.files?.[0])} style={{ display: 'none' }} />
-          <button type="button" onClick={() => file.current?.click()} disabled={busy}
-            style={{ ...btn, border: 0, background: p.slip ? '#FFFFFF' : C.accent, color: p.slip ? C.ink : '#FFFFFF', ...(p.slip ? { border: `1px solid ${C.line2}` } : {}) }}>
-            {busy ? e.uploading : p.slip ? e.reupload : '📎 ' + e.upload}
-          </button>
-        </>
-      ) : box('#FBF0DC', '#6B4A12', e.noQr, lineBtn)}
-      {err && <div role="alert" style={{ background: '#F6DEDB', color: C.danger, borderRadius: 10, padding: '10px 12px', fontSize: 13 }}>{errText(t, lang, err)}</div>}
+              )],
+              [e.amount, <span style={{ fontFamily: MONO, fontWeight: 700, fontSize: 17 }}>{baht(p.due)}</span>],
+            ]))}
+            {step(2, e.step2, (
+              <>
+                <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.6 }}>{e.step2Note}</span>
+                {fileInput}
+                <button type="button" onClick={() => file.current?.click()} disabled={busy} style={{ ...btn, border: 0, background: C.accent, color: '#FFFFFF' }}>
+                  {busy ? e.uploading : '📎 ' + e.upload}
+                </button>
+              </>
+            ))}
+          </>
+        ) : box('#FBF0DC', '#6B4A12', e.noQr, lineBtn)}
+        {err && <div role="alert" style={{ background: '#F6DEDB', color: C.danger, borderRadius: 10, padding: '10px 12px', fontSize: 13 }}>{errText(t, lang, err)}</div>}
+      </div>
+      {helpLink}
     </div>
   );
 }

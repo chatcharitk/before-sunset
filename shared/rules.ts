@@ -16,8 +16,8 @@ export const STEP = 15; // capacity is checked every 15 minutes
 export const BUFFER = 0;
 export const GUEST_DAYS = 90; // how far ahead guests can book online
 export const STAFF_DAYS = 365; // how far ahead staff can enter bookings
-/** Largest online party; each area may allow fewer, see zoneMax. Larger groups contact the restaurant on LINE. */
-export const GUEST_MAX_PAX = 8;
+/** Hard ceiling for an online party. The real limit is each area's own maximum (zoneMax, set in Settings); larger groups contact the restaurant on LINE. */
+export const GUEST_MAX_PAX = 40;
 /** Standard table time; staff can extend it. */
 export const STAY = 120;
 export const GUEST_LEAD_MIN = 30; // online bookings for today need this much notice
@@ -221,7 +221,31 @@ export function freeTables<T extends Pick<Table, 'id'>>(day: Slot[], tables: T[]
 const tMin = (t: Table) => t.min ?? 2;
 const tMax = (t: Table) => t.max ?? t.seats;
 
-/** Every way to seat `pax` in an area: one table, or neighbouring tables in the same row (no table left unused). */
+/** Distance between two tables on the plan (both on one floor). */
+const gap = (a: Table, b: Table) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/**
+ * Tables pushed together anywhere in the area: from each table, keep adding the nearest table on the same floor
+ * until the group seats the party. Used when no single table or row join fits (e.g. a group larger than any table).
+ */
+function merges(area: Table[], pax: number): Table[][] {
+  const out: Table[][] = [];
+  for (const t of area) {
+    const run = [t];
+    let cap = tMax(t);
+    const rest = area.filter(o => o !== t && o.floor === t.floor);
+    while (cap < pax && rest.length) {
+      // Nearest to any table already in the group, so the group grows as one block.
+      rest.sort((a, b) => Math.min(...run.map(r => gap(a, r))) - Math.min(...run.map(r => gap(b, r))));
+      const n = rest.shift()!;
+      run.push(n); cap += tMax(n);
+    }
+    if (cap >= pax && run.length > 1) out.push(run);
+  }
+  return out;
+}
+
+/** Every way to seat `pax` in an area: one table, neighbouring tables in the same row (no table left unused), or nearby tables pushed together. */
 function seatings(area: Table[], pax: number): Table[][] {
   const out: Table[][] = [];
   for (const t of area) if (pax >= tMin(t) && pax <= tMax(t)) out.push([t]);
@@ -234,11 +258,14 @@ function seatings(area: Table[], pax: number): Table[][] {
       if (pax <= cap && pax > less) out.push(run);
     }
   }
+  if (!out.length) out.push(...merges(area, pax));
   return out;
 }
 
 /** Can an area ever seat this party (ignoring other bookings)? */
 export const zoneFits = (tables: Table[], z: Zone, pax: number) => seatings(tables.filter(t => tableZone(t) === z), pax).length > 0;
+/** Seats in an area when every table is used (tables pushed together). */
+export const zoneSeats = (tables: Table[], z: Zone) => tables.filter(t => tableZone(t) === z).reduce((a, t) => a + tMax(t), 0);
 
 /**
  * Picks the tables for a guest who chose an area: the closest fit, preferring one table over joined ones,
@@ -248,7 +275,9 @@ export const zoneFits = (tables: Table[], z: Zone, pax: number) => seatings(tabl
 export function allocate(z: Zone, pax: number, all: Table[], day: Slot[], start: number, dur: number): Table[] | null {
   const free = new Set(freeTables(day, all, start, dur).map(t => t.id));
   const area = all.filter(t => tableZone(t) === z);
-  const ok = seatings(area, pax).filter(run => run.every(t => free.has(t.id)));
+  let ok = seatings(area, pax).filter(run => run.every(t => free.has(t.id)));
+  // Booked tables can block every usual fit: push together the tables still free in the area instead.
+  if (!ok.length) ok = merges(area.filter(t => free.has(t.id)), pax);
   if (!ok.length) return null;
   const score = (run: Table[]) => {
     const waste = run.reduce((a, t) => a + t.seats, 0) - pax;

@@ -1,9 +1,12 @@
+import { useEffect, useRef, useState } from 'react';
 import { store, useApp } from '../store';
 import { C } from '../lib/constants';
-import { holidayOn, live } from '../../shared/rules';
+import { STAFF_DAYS, holidayOn, live } from '../../shared/rules';
 import { clock, DOW, addD, d2o, fmtD, hm } from '../lib/time';
+import MonthCalendar from './MonthCalendar';
 
 const HOL = '#C2861B';
+const pill = { border: `1px solid ${C.line2}`, borderRadius: 8, background: '#FFFFFF', padding: '7px 12px', fontSize: 13, cursor: 'pointer' } as const;
 const navBtn = { width: 30, height: 52, border: 0, borderRadius: 8, background: C.bg, cursor: 'pointer', fontSize: 16 } as const;
 
 export default function DateBar() {
@@ -15,10 +18,23 @@ export default function DateBar() {
   const hol = (d: string) => (s.settings ? holidayOn(s.settings, d) : undefined);
   const today = hol(s.date);
   const dayGuests = (d: string) => s.bookings.filter(b => b.date === d && live(b)).reduce((a, b) => a + b.pax, 0);
+  // Month calendar to jump straight to any date, and shortcuts to the next festival / event days.
+  const [cal, setCal] = useState(false);
+  const pop = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!cal) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setCal(false); };
+    const click = (e: MouseEvent) => { if (pop.current && !pop.current.contains(e.target as Node)) setCal(false); };
+    window.addEventListener('keydown', key);
+    window.addEventListener('mousedown', click);
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('mousedown', click); };
+  }, [cal]);
+  const upcoming = (s.settings?.holidays || []).filter(h => h.date >= clock.today).slice(0, 3);
+  const short = (d: string) => d2o(d).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '10px 14px', padding: '10px 20px', borderBottom: `1px solid ${C.line}`, background: '#FFFFFF', flexWrap: 'wrap' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
         <button onClick={() => store.openDate(addD(s.date, -1))} style={navBtn}>‹</button>
         {[-3, -2, -1, 0, 1, 2, 3].map(o => {
           const d = addD(s.date, o), sel = o === 0, g = dayGuests(d), od = d2o(d), h = hol(d);
@@ -35,7 +51,21 @@ export default function DateBar() {
           );
         })}
         <button onClick={() => store.openDate(addD(s.date, 1))} style={navBtn}>›</button>
-        <button onClick={() => store.openDate(clock.today)} style={{ marginLeft: 6, border: `1px solid ${C.line2}`, borderRadius: 8, background: '#FFFFFF', padding: '7px 12px', fontSize: 13, cursor: 'pointer' }}>วันนี้</button>
+        <button onClick={() => store.openDate(clock.today)} style={{ ...pill, marginLeft: 6 }}>วันนี้</button>
+        <div ref={pop} style={{ position: 'relative' }}>
+          <button onClick={() => setCal(v => !v)} aria-expanded={cal} style={{ ...pill, ...(cal ? { background: C.ink, color: '#FFFFFF', borderColor: C.ink } : {}) }}>📅 เลือกวัน</button>
+          {cal && (
+            <div role="dialog" aria-label="เลือกวันที่" style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 40, width: 320, background: '#FFFFFF', border: `1px solid ${C.line2}`, borderRadius: 12, boxShadow: '0 12px 32px rgba(16,15,13,.18)', padding: 12 }}>
+              <MonthCalendar value={s.date} min={addD(clock.today, -365)} max={addD(clock.today, STAFF_DAYS)} onChange={d => { setCal(false); store.openDate(d); }} />
+            </div>
+          )}
+        </div>
+        {upcoming.map(h => (
+          <button key={h.date} onClick={() => store.openDate(h.date)} title={h.name || 'วันหยุด / เทศกาล'}
+            style={{ ...pill, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#7A4E0E', background: s.date === h.date ? '#F6DDA6' : '#FBEBC8', borderColor: '#EBCB86' }}>
+            ★ {short(h.date)}{h.name ? ' · ' + h.name : ''}
+          </button>
+        ))}
       </div>
       <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'baseline', gap: '8px 14px', flexWrap: 'wrap', fontSize: 13, color: C.muted }}>
         <span style={{ fontWeight: 600, fontSize: 20, color: C.ink, whiteSpace: 'nowrap' }}>{fmtD(s.date) + (isToday ? ' · วันนี้' : '')}</span>

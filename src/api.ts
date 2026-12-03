@@ -80,7 +80,7 @@ export const api = {
   saveSettings: (s: Settings) => req<{ settings: Settings }>('PUT', 'settings', s),
   setDayLayout: (date: string, layoutId: string) => req<{ ok: true }>('PUT', `day-layouts/${date}`, { layoutId }),
 
-  publicConfig: () => req<{ online: boolean; events: { date: string; name: string }[]; days?: BookDays }>('GET', 'public/config'),
+  publicConfig: () => req<{ online: boolean; events: { date: string; name: string }[]; days?: BookDays; maxPax?: number }>('GET', 'public/config'),
   me: () => req<{ guest: GuestMe | null; line: boolean }>('GET', 'public/me'),
   signup: (email: string, password: string) => req<{ ok: true }>('POST', 'public/signup', { email, password }),
   guestLogin: (email: string, password: string) => req<{ ok: true }>('POST', 'public/login', { email, password }),
