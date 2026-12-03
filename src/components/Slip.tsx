@@ -49,7 +49,7 @@ export function SlipButton({ b, style }: { b: Booking; style?: CSSProperties }) 
       {img && (
         <div role="dialog" aria-modal="true" aria-label={`สลิป ${b.no}`} onClick={() => setImg(null)}
           style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(16,15,13,.85)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 }}>
-          <span style={{ color: '#FFFFFF', fontSize: 14, fontWeight: 600 }}>สลิป {b.no} · {b.name} · มัดจำ ฿{(b.minSpend ?? 0).toLocaleString('en-US')}</span>
+          <span style={{ color: '#FFFFFF', fontSize: 14, fontWeight: 600 }}>สลิป {b.no} · {b.name} · ยอดชำระ ฿{(b.minSpend ?? 0).toLocaleString('en-US')}</span>
           <img src={img} alt={`สลิป ${b.no}`} onClick={e => e.stopPropagation()} style={{ maxWidth: '100%', maxHeight: 'calc(100% - 80px)', objectFit: 'contain', borderRadius: 8, background: '#FFFFFF' }} />
           <button onClick={() => setImg(null)} style={{ border: 0, borderRadius: 8, padding: '8px 18px', fontSize: 13, cursor: 'pointer' }}>ปิด</button>
         </div>

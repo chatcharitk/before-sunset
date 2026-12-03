@@ -118,7 +118,7 @@ export type StaffBookingBody = z.infer<typeof staffBookingBody>;
 
 /** Sitting: 30 min to 6 h, starting during opening hours; it may end after midnight. */
 const sitting = z.object({ start: minutes, end: z.number().int().max(CLOSE) }).refine(x => x.end - x.start >= 30 && x.end - x.start <= 360, 'เวลารอบไม่ถูกต้อง');
-const setMenu = z.object({ id: z.string().min(1).max(40), name: z.string().trim().min(1).max(80), detail: z.string().trim().max(500), price: amount, deposit: amount });
+const setMenu = z.object({ id: z.string().min(1).max(40), name: z.string().trim().min(1).max(80), detail: z.string().trim().max(500), price: amount, deposit: amount.default(0), sittings: z.array(z.number().int().min(0).max(CLOSE)).max(6).optional() });
 const tier = z.object({ upTo: z.number().int().min(1).max(40), weekday: amount, holiday: amount });
 const tiers = z.array(tier).min(1).max(10).refine(ts => new Set(ts.map(t => t.upTo)).size === ts.length, 'จำนวนคนซ้ำกัน');
 export const settingsBody = z.object({
@@ -129,6 +129,7 @@ export const settingsBody = z.object({
     menus: z.array(setMenu).max(12).optional(),
     payMin: z.number().int().min(5).max(7 * 24 * 60).optional(),
     hidePhotos: z.boolean().optional(),
+    surcharge: z.object({ front: amount, back: amount, balcony: amount, room: amount }).partial().optional(),
   })).max(400)
     .refine(hs => new Set(hs.map(h => h.date)).size === hs.length, 'วันที่ซ้ำกัน'),
   email: z.object({

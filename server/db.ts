@@ -63,7 +63,7 @@ export const BOOKING_COLS = `id, id as no, date::text as date, name, pax, start_
  */
 export const expireHolds = (q: Db, date?: string) => q.query(
   `update bookings set status = 'cancelled', tables = '{}', updated_at = now(),
-     note = trim(both ' ·' from note || ' · ยกเลิกอัตโนมัติ: ไม่ได้ชำระมัดจำภายในเวลา')
+     note = trim(both ' ·' from note || ' · ยกเลิกอัตโนมัติ: ไม่ได้ชำระเงินภายในเวลา')
    where status = 'pending' and pay_by < now() and slip_at is null and deposit is null and ($1::date is null or date = $1::date)`, [date ?? null]);
 
 export const dayBookings = (q: Db, date: string) => q.query<Booking>(`select ${BOOKING_COLS} from bookings where date = $1`, [date]);

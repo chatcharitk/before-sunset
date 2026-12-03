@@ -63,7 +63,7 @@ export default function Payments() {
           <span style={{ fontWeight: 600, fontSize: 26 }}>รอชำระ</span>
           <span style={{ fontSize: 14, color: C.muted }}>{list.length} การจอง · ยอดรอรับรวม {fmtB(total)}{list.some(b => b.slipAt) ? ` · ส่งสลิปแล้ว ${list.filter(b => b.slipAt).length} รายการ` : ''}</span>
         </div>
-        <span style={{ fontSize: 13, color: C.muted, lineHeight: 1.6, marginTop: -8 }}>การจองที่สำรองโต๊ะไว้แต่ยังไม่ได้รับยอดใช้จ่ายขั้นต่ำหรือมัดจำงานพิเศษ (★) ตรวจสลิปแล้วกด "รับชำระแล้ว · ยืนยัน" ระบบจะยืนยันการจองและส่งอีเมลแจ้งลูกค้า · การจองงานพิเศษที่ไม่ชำระและไม่ส่งสลิปภายในเวลา ระบบยกเลิกให้อัตโนมัติ</span>
+        <span style={{ fontSize: 13, color: C.muted, lineHeight: 1.6, marginTop: -8 }}>การจองที่สำรองโต๊ะไว้แต่ยังไม่ได้รับยอดใช้จ่ายขั้นต่ำหรือค่าเซ็ตเมนูงานพิเศษ (★) ตรวจสลิปแล้วกด "รับชำระแล้ว · ยืนยัน" ระบบจะยืนยันการจองและส่งอีเมลแจ้งลูกค้า · การจองงานพิเศษที่ไม่ชำระและไม่ส่งสลิปภายในเวลา ระบบยกเลิกให้อัตโนมัติ</span>
         {!loading && list.length === 0 && <div style={{ background: '#FFFFFF', border: `1px solid ${C.line}`, borderRadius: 12, padding: 24, fontSize: 14, color: C.muted, textAlign: 'center' }}>ไม่มีการจองที่รอชำระ</div>}
         {dates.map(d => {
           const rows = list.filter(b => b.date === d);

@@ -73,7 +73,6 @@ export default function GuestLogin({ line, resetToken, notice, onDone }: { line:
     <>
       <div style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 10, minHeight: 32, padding: '12px 20px', borderBottom: `1px solid ${C.grid}` }}>
         <div style={{ display: 'grid', lineHeight: 1.25, minWidth: 0 }}>
-          <span style={{ fontSize: 11, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.tagline}</span>
           <span style={{ fontSize: 15, fontWeight: 600 }}>{VENUE.name}</span>
         </div>
         <LangSwitch />

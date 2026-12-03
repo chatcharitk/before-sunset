@@ -1,5 +1,5 @@
 // Booking rules shared by the browser (instant feedback) and the API (authoritative checks).
-import type { BookDays, Booking, Capacity, MenuPick, PriceTier, Settings, Status, Table, Zone } from './types.js';
+import type { BookDays, Booking, Capacity, MenuPick, SetMenu, PriceTier, Settings, Status, Table, Zone } from './types.js';
 import { FLOORS } from './floor.js';
 
 /** Used for layouts that have no capacity set. */
@@ -194,8 +194,11 @@ export function eventOn(s: Settings, date: string) {
   return h && h.sittings?.length && h.menus?.length ? { ...h, sittings: h.sittings, menus: h.menus, payMin: h.payMin || PAY_MIN } : null;
 }
 /** Deposit for the picked sets (0 when none of them asks for one). */
-export const menuDeposit = (picks: Pick<MenuPick, 'qty' | 'deposit'>[]) => picks.reduce((a, p) => a + p.qty * p.deposit, 0);
-export const menuTotal = (picks: Pick<MenuPick, 'qty' | 'price'>[]) => picks.reduce((a, p) => a + p.qty * p.price, 0);
+/** What the guest pays for the picked menus: price plus the area's seat surcharge, per set. */
+export const menuTotal = (picks: Pick<MenuPick, 'qty' | 'price' | 'extra'>[]) => picks.reduce((a, p) => a + p.qty * (p.price + (p.extra || 0)), 0);
+/** Set menus served at the sitting starting at `start` (a menu with no sittings listed is served at all of them). */
+export const menusFor = <M extends Pick<SetMenu, 'sittings'>>(menus: M[], start: number | null) =>
+  start == null ? [] : menus.filter(m => !m.sittings?.length || m.sittings.includes(start));
 /** e.g. "Set A ×2, Set B ×1" */
 export const menuText = (picks: Pick<MenuPick, 'name' | 'qty'>[]) => picks.map(p => `${p.name} ×${p.qty}`).join(', ');
 

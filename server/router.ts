@@ -2,7 +2,7 @@
 import type { Booking, Capacity, MenuPick, Settings, Table, Zone } from '../shared/types.js';
 import {
   BUFFER, GUEST_DAYS, GUEST_LEAD_MIN, guestDayOpen, GUEST_SLOTS, STAY, ZONES, addDays, allocate, checkBooking, eventOn, isHoliday, live,
-  menuDeposit, minSpendFor, peakIn, tableNames, tableZone, venueNow, zoneFits, zoneMax, guestCanChange,
+  menuTotal, menusFor, minSpendFor, peakIn, tableNames, tableZone, venueNow, zoneFits, zoneMax, guestCanChange,
 } from '../shared/rules.js';
 import { bookingPatch, dayLayoutBody, guestBookingBody, layoutUpdateBody, loginBody, menuPhotoBody, newLayoutBody, settingsBody, slipBody, staffBookingBody } from '../shared/schemas.js';
 import { randomBytes } from 'node:crypto';
@@ -38,14 +38,20 @@ function slotFor(s: Settings, date: string, time: number): { ev: Event | null; d
   return { ev: null, dur: STAY };
 }
 
-/** The guest's set menus checked against the event: known menus, one set per guest. Copies names and prices onto the booking. */
-function pickMenus(ev: Event, picks: { id: string; qty: number }[] | undefined, pax: number): MenuPick[] {
+/**
+ * The guest's set menus checked against the sitting: menus it serves, one per guest (a sitting with a single course gets it for
+ * everyone). Copies names and prices onto the booking, with the area's seat surcharge per set.
+ */
+function pickMenus(ev: Event, picks: { id: string; qty: number }[] | undefined, pax: number, start: number, zone: Zone): MenuPick[] {
+  const served = menusFor(ev.menus, start);
+  const extra = ev.surcharge?.[zone] || 0;
+  if (served.length === 1 && !picks?.length) picks = [{ id: served[0].id, qty: pax }];
   const out: MenuPick[] = [];
   for (const p of picks || []) {
-    const m = ev.menus.find(x => x.id === p.id);
+    const m = served.find(x => x.id === p.id);
     if (!m) throw new HttpError(400, 'เมนูที่เลือกมีการเปลี่ยนแปลง กรุณาเลือกใหม่', 'menu');
     const had = out.find(x => x.id === m.id);
-    if (had) had.qty += p.qty; else out.push({ id: m.id, name: m.name, qty: p.qty, price: m.price, deposit: m.deposit });
+    if (had) had.qty += p.qty; else out.push({ id: m.id, name: m.name, qty: p.qty, price: m.price, deposit: 0, ...(extra ? { extra } : {}) });
   }
   if (out.reduce((a, x) => a + x.qty, 0) !== pax) throw new HttpError(400, `กรุณาเลือกเซ็ตเมนูให้ครบ ${pax} ที่ (ท่านละ 1 เซ็ต)`, 'menu-count');
   return out;
@@ -139,9 +145,10 @@ const routes: [string, RegExp, Handler][] = [
     if (ev) {
       const photos = ev.hidePhotos ? [] : await db.query<{ id: string; menu_id: string }>(`select id, menu_id from menu_photos where menu_id = any($1) order by at, id`, [ev.menus.map(m => m.id)]);
       return json({ date, slots: [], fits, event: {
-        name: ev.name, detail: ev.detail, payMin: ev.payMin,
-        sittings: ev.sittings.map(x => ({ start: x.start, end: x.end, ok: free(x.start, x.end - x.start) })),
-        menus: ev.menus.map(m => ({ id: m.id, name: m.name, detail: m.detail, price: m.price, deposit: m.deposit, photos: photos.filter(p => p.menu_id === m.id).map(p => p.id) })),
+        name: ev.name, detail: ev.detail, payMin: ev.payMin, surcharge: ev.surcharge || {},
+        // A sitting without any set menu can't be booked.
+        sittings: ev.sittings.map(x => ({ start: x.start, end: x.end, ok: free(x.start, x.end - x.start) && menusFor(ev.menus, x.start).length > 0 })),
+        menus: ev.menus.map(m => ({ id: m.id, name: m.name, detail: m.detail, price: m.price, deposit: 0, sittings: m.sittings || [], photos: photos.filter(p => p.menu_id === m.id).map(p => p.id) })),
       } });
     }
     const slots = GUEST_SLOTS.map(t => ({ time: t, ok: free(t, STAY) }));
@@ -165,7 +172,7 @@ const routes: [string, RegExp, Handler][] = [
       const min = Array.from({ length: max }, (_, i) => i + 1).find(n => zoneFits(tables, z, n)) ?? 0;
       const why = pax > max ? 'max' : min && pax < min ? 'min' : !zoneFits(tables, z, pax) ? 'size'
         : allocate(z, pax, tables, day, time, dur) == null ? 'full' : null;
-      return { zone: z, ok: !why, why, min, max, price: why ? null : price };
+      return { zone: z, ok: !why, why, min, max, price: why ? null : price, extra: ev?.surcharge?.[z] || 0 };
     });
     return json({
       tables: tables.map(t => ({ id: t.id, label: t.label, floor: t.floor, x: t.x, y: t.y, seats: t.seats, shape: t.shape, chairs: t.chairs, rot: t.rot, zone: tableZone(t) })),
@@ -185,14 +192,14 @@ const routes: [string, RegExp, Handler][] = [
     const s = await getSettings(db);
     if (!guestDayOpen(s, g.date, today)) throw new HttpError(400, 'วันที่นี้ไม่เปิดรับจองออนไลน์', 'date');
     const { ev, dur } = slotFor(s, g.date, g.time);
-    const menu = ev ? pickMenus(ev, g.menus, g.pax) : null;
+    const menu = ev ? pickMenus(ev, g.menus, g.pax, g.time, g.zone) : null;
     const b = await tx(async q => {
       await lockDate(q, g.date);
       if (ev) await expireHolds(q, g.date);
       const [day, { capacity, tables }] = await Promise.all([dayBookings(q, g.date), dayLayout(q, g.date)]);
       const placed = placeGuest(g, dur, day, tables, capacity, s);
-      // Event day: the set-menu deposit is due, within the event's payment time. Other days: the area's Minimum Spending.
-      const due = menu ? menuDeposit(menu) : placed.minSpend;
+      // Event day: the set menus (with the area's seat surcharge) are due in full, within the event's payment time. Other days: the area's Minimum Spending.
+      const due = menu ? menuTotal(menu) : placed.minSpend; // event days: the set menus in full
       // Nothing to pay: confirmed straight away. Otherwise reserved until the guest pays.
       const status = due > 0 ? 'pending' : 'confirmed';
       const payMin = ev && due > 0 ? ev.payMin : null;
@@ -285,7 +292,7 @@ const routes: [string, RegExp, Handler][] = [
       const [cur] = await q.query<Booking>(`select ${BOOKING_COLS} from bookings where id = $1 and guest_id = $2 for update`, [no, me.id]);
       if (!cur) throw new HttpError(404, 'ไม่พบการจองนี้', 'not-found');
       if (cur.status !== 'pending' || cur.deposit) throw new HttpError(409, 'การจองนี้ไม่ได้รอชำระแล้ว', 'not-due');
-      if (cur.payBy && !cur.slipAt && new Date(cur.payBy).getTime() < Date.now()) throw new HttpError(409, 'หมดเวลาชำระมัดจำแล้ว กรุณาติดต่อร้านทาง LINE', 'expired');
+      if (cur.payBy && !cur.slipAt && new Date(cur.payBy).getTime() < Date.now()) throw new HttpError(409, 'หมดเวลาชำระเงินแล้ว กรุณาติดต่อร้านทาง LINE', 'expired');
       await q.query(`insert into slips (booking_id, image) values ($1, $2) on conflict (booking_id) do update set image = excluded.image, at = now()`, [cur.id, image]);
       await q.query(`update bookings set slip_at = now(), updated_at = now() where id = $1`, [cur.id]);
     });

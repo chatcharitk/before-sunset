@@ -73,10 +73,13 @@ export interface PriceTier { upTo: number; weekday: number; holiday: number }
 export type MailEvent = 'created' | 'confirmed' | 'changed' | 'cancelled' | 'other';
 /** A booking round on an event day, in minutes from midnight; `end` can pass midnight (1470 = 00:30). */
 export interface Sitting { start: number; end: number }
-/** A set menu on an event day. Price and deposit are per set (one set per guest). */
-export interface SetMenu { id: string; name: string; detail: string; price: number; deposit: number }
-/** A set menu the guest picked: a copy of the menu at booking time, with how many sets. */
-export interface MenuPick { id: string; name: string; qty: number; price: number; deposit: number }
+/**
+ * A set menu (course) on an event day, priced per guest (one per guest; paid in full when booking).
+ * `sittings`: start times of the sittings that serve it; empty or missing = every sitting. `deposit` is no longer used.
+ */
+export interface SetMenu { id: string; name: string; detail: string; price: number; deposit: number; sittings?: number[] }
+/** A set menu the guest picked: a copy of the menu at booking time, how many, and the area's seat surcharge per set (`extra`). */
+export interface MenuPick { id: string; name: string; qty: number; price: number; deposit: number; extra?: number }
 /**
  * A festival day: its date (YYYY-MM-DD), a name and notes for the team.
  * With sittings and set menus it is an event day: guests book a sitting, pick set menus and pay the deposit by PromptPay.
@@ -89,6 +92,8 @@ export interface Holiday {
   payMin?: number;
   /** Hide the set menu photo albums from guests (they are shown by default). */
   hidePhotos?: boolean;
+  /** Extra per guest for sitting in an area (e.g. Front Row +500). Missing = 0. */
+  surcharge?: Partial<Record<Zone, number>>;
 }
 
 export interface Settings {

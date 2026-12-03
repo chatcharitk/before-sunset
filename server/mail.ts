@@ -35,7 +35,7 @@ function html(b: Booking, tablesText: string, forAdmin: boolean) {
   ];
   if (tablesText) rows.push(['โต๊ะ · Table', tablesText]);
   if (b.menu) rows.push(['เซ็ตเมนู · Set menus', menuText(b.menu)]);
-  if (b.minSpend) rows.push(b.menu ? ['มัดจำ · Deposit', baht(b.minSpend) + (b.deposit ? ' · ชำระแล้ว / paid' : '')]
+  if (b.minSpend) rows.push(b.menu ? ['ยอดชำระ · Amount', baht(b.minSpend) + (b.deposit ? ' · ชำระแล้ว / paid' : '')]
     : ['ยอดใช้จ่ายขั้นต่ำ · Minimum Spending', baht(b.minSpend) + (b.deposit ? ' · ชำระแล้ว / paid' : '')]);
   if (forAdmin) rows.push(['ติดต่อ · Contact', `${b.phone}${b.email ? ' · ' + b.email : ''}${b.contactVia ? ' · ' + b.contactVia : ''}`]);
   if (b.diets.length || b.spice) rows.push(['อาหาร · Food', [...b.diets, b.spice].filter(Boolean).join(', ')]);
@@ -44,8 +44,8 @@ function html(b: Booking, tablesText: string, forAdmin: boolean) {
   const accEn = `${esc(VENUE.bank.bankEn)}, ${esc(VENUE.bank.account)}, account ${esc(VENUE.bank.no)}`;
   const pay = b.status === 'pending' && b.minSpend && !forAdmin && VENUE.bank.no
     ? b.menu
-      ? `<p>กรุณาโอนมัดจำ ${baht(b.minSpend)} มาที่ ${acc} แล้วแนบสลิปในหน้า "การจองของฉัน" ภายในเวลาที่กำหนด · ไม่สามารถยกเลิกและไม่คืนเงินมัดจำ<br>
-       Please transfer the deposit of ${baht(b.minSpend)} to ${accEn}, then attach the slip under "My bookings" in time. Bookings cannot be cancelled; the deposit is non-refundable.</p>`
+      ? `<p>กรุณาโอนเงินเต็มจำนวน ${baht(b.minSpend)} มาที่ ${acc} แล้วแนบสลิปในหน้า "การจองของฉัน" ภายในเวลาที่กำหนด · ไม่สามารถยกเลิกและไม่คืนเงิน<br>
+       Please transfer the full amount of ${baht(b.minSpend)} to ${accEn}, then attach the slip under "My bookings" in time. Bookings cannot be cancelled; payments are non-refundable.</p>`
       : `<p>กรุณาโอนยอดใช้จ่ายขั้นต่ำ ${baht(b.minSpend)} มาที่ ${acc} แล้วส่งสลิปให้ร้านทาง LINE หรือ WhatsApp<br>
        Please transfer the Minimum Spending of ${baht(b.minSpend)} to ${accEn}, and send the slip via LINE or WhatsApp.</p>` : '';
   return `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1C1B19;max-width:560px">

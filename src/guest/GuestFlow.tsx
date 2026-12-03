@@ -5,8 +5,9 @@ import type { BookDays, GuestState, Zone } from '../types';
 import { api, type GuestArea, type GuestAreas, type GuestEvent, type GuestMe, type MyBooking, type Slot } from '../api';
 import PayPanel from './PayPanel';
 import MyBookings from './MyBookings';
+import ViewTabs from './ViewTabs';
 import { C, MONO, chip } from '../lib/constants';
-import { GUEST_DAYS, GUEST_LEAD_MIN, GUEST_MAX_PAX, GUEST_SLOTS, ONLINE_LAST, ONLINE_OPEN, STAY, ZONES, ZONE_COLOR, bookableDay, menuDeposit, menuTotal } from '../../shared/rules';
+import { GUEST_DAYS, GUEST_LEAD_MIN, GUEST_MAX_PAX, GUEST_SLOTS, STAY, ZONES, ZONE_COLOR, bookableDay, menuTotal, menusFor } from '../../shared/rules';
 import { DIET_OPTIONS, EVENT_TERMS, EVENT_TERMS_EN, EVENT_TERMS_ZH, VENUE, ZONE_PHOTOS } from '../../shared/venue';
 import { photoUrl } from '../lib/image';
 import { addD, clock, hm } from '../lib/time';
@@ -15,7 +16,6 @@ import VenueArt from './VenueArt';
 import { errText, useLang, type Dict } from './i18n';
 import LangSwitch from './LangSwitch';
 
-const OCCASIONS = ['ไม่มี', 'วันเกิด', 'ครบรอบ', 'ธุรกิจ', 'ดินเนอร์คู่รัก'];
 /** Country calling codes for the picker: Thailand first, then neighbours and the most common visitors, then A–Z. */
 const COUNTRIES: [iso: string, name: string, code: string][] = [
   ['TH', 'ไทย · Thailand', '+66'],
@@ -181,7 +181,12 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
   /** Last error from the server, worded on render so it follows the language switch. */
   const [err, setErr] = useState<{ code?: string; message: string } | null>(null);
   /** "My bookings" list instead of the booking steps. */
-  const [view, setView] = useState<'book' | 'mine'>('book');
+  // Opens straight on "My bookings" from /book?view=mine (e.g. a LINE rich menu button), also after signing in on the way.
+  const [view, setView] = useState<'book' | 'mine'>(() => {
+    let mine = new URLSearchParams(location.search).get('view') === 'mine';
+    try { mine ||= sessionStorage.getItem('bs-view') === 'mine'; sessionStorage.removeItem('bs-view'); } catch { /* no storage */ }
+    return mine ? 'mine' : 'book';
+  });
   /** The guest's own booking being changed (the steps then save over it instead of booking anew). */
   const [editing, setEditing] = useState<MyBooking | null>(null);
   const excl = editing?.no || '';
@@ -190,7 +195,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
   useEffect(() => {
     if (view !== 'book') return;
     api.myBookings().then(r => setUpcoming(r.bookings.filter(b => (b.status === 'pending' || b.status === 'confirmed') && b.date >= clock.today).length)).catch(() => setUpcoming(null));
-  }, [view]);
+  }, [view, g.no]);
   const startEdit = (b: MyBooking) => {
     const sp = b.name.indexOf(' ');
     setEditing(b); setErr(null);
@@ -218,9 +223,15 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
 
   const avail = slots ? (ev ? ev.sittings : slots).filter(s => s.ok).length : 0;
   /** Event day: the sets picked (with prices), how many are still to choose, and the deposit. */
-  const picks = ev ? ev.menus.filter(m => g.menus[m.id] > 0).map(m => ({ ...m, qty: g.menus[m.id] })) : [];
+  /** Event day: the set menus the chosen sitting serves; with a single course, every guest gets it. */
+  const served = ev ? menusFor(ev.menus, g.time) : [];
+  const single = served.length === 1;
+  /** Seat surcharge per guest for the chosen area (e.g. Front Row +500). */
+  const extra = ev && g.zone ? ev.surcharge?.[g.zone] || 0 : 0;
+  const picks = (single ? [{ ...served[0], qty: g.pax }] : served.filter(m => g.menus[m.id] > 0).map(m => ({ ...m, qty: g.menus[m.id] }))).map(m => ({ ...m, extra }));
   const setsLeft = g.pax - picks.reduce((a, m) => a + m.qty, 0);
-  const deposit = ev ? menuDeposit(picks) : 0;
+  // Event days: guests pay the set menus in full when booking.
+  const deposit = ev ? menuTotal(picks) : 0;
   const setQty = (id: string, d: number) => setGState(x => ({ ...x, menus: { ...x.menus, [id]: Math.max(0, (x.menus[id] || 0) + d) } }));
   const end = g.end ?? (g.time != null ? g.time + STAY : null);
   const when = `${t.fmtD(g.date)} · ${g.time != null ? (ev && end != null ? `${hm(g.time)}–${hm(end)}` : hm(g.time)) : '—'}`;
@@ -278,7 +289,14 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
     </div>
   );
 
-  if (view === 'mine') return <MyBookings onBack={() => setView('book')} onChange={startEdit} onExpired={onExpired} />;
+  /** Switch between booking a new table and "My bookings"; leaving a finished booking starts a fresh one. */
+  const pickView = (v: 'book' | 'mine') => {
+    if (g.step === 4 || v === 'book') { setErr(null); setGState(x => (x.step === 4 ? blankG({ ...me, first: x.first, last: x.last, cc: x.cc, phone: x.phone }) : x)); }
+    setView(v);
+  };
+  const tabs = <ViewTabs view={view} count={upcoming} onPick={pickView} t={t} />;
+
+  if (view === 'mine') return <MyBookings tabs={tabs} onBack={() => pickView('book')} onChange={startEdit} onExpired={onExpired} />;
 
   return (
     <>
@@ -288,11 +306,11 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
             <button onClick={() => go((g.step - 1) as GuestState['step'])} aria-label={t.back} style={{ width: 32, height: 32, borderRadius: 16, border: `1px solid ${C.line2}`, background: '#FFFFFF', cursor: 'pointer', fontSize: 15, flex: 'none' }}>‹</button>
           )}
           <div style={{ display: 'grid', lineHeight: 1.25, minWidth: 0 }}>
-            <span style={{ fontSize: 11, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.tagline}</span>
             <span style={{ fontSize: 15, fontWeight: 600 }}>{VENUE.name}</span>
           </div>
           <LangSwitch />
         </div>
+        {!editing && (g.step === 1 || g.step === 4) && tabs}
         <div style={{ display: 'grid', gap: 6 }}>
           <div style={{ display: 'flex', gap: 4 }}>{STEPS.map(i => <span key={i} style={{ flex: 1, height: 3, borderRadius: 2, background: i <= g.step ? C.accent : C.line }} />)}</div>
           <span style={{ fontSize: 12, color: C.muted }}>{t.stepOf(STEPS.indexOf(g.step) + 1, STEPS.length, t.steps[g.step])}</span>
@@ -320,22 +338,11 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
               </span>
               <button type="button" onClick={onSignOut} style={{ flex: 'none', border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 16, padding: '6px 12px', fontSize: 12, cursor: 'pointer', color: C.ink }}>{t.auth.logout}</button>
             </div>
-            {!editing && (
-              <button type="button" onClick={() => setView('mine')} style={{ display: 'flex', alignItems: 'center', gap: 12, border: `1px solid ${C.line2}`, background: '#FFFFFF', borderRadius: 12, padding: '10px 14px', cursor: 'pointer', textAlign: 'left', color: C.ink, marginTop: -10 }}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: 'none' }}><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
-                <span style={{ flex: 1, display: 'grid', lineHeight: 1.3 }}>
-                  <span style={{ fontSize: 14, fontWeight: 600 }}>{t.mine.open}</span>
-                  <span style={{ fontSize: 12, color: C.muted }}>{t.mine.count(upcoming || 0)}</span>
-                </span>
-                <span style={{ color: C.muted, fontSize: 18 }}>›</span>
-              </button>
-            )}
             {heroOk
               ? <img src="/hero.jpg" alt={t.heroAlt} onError={() => setHeroOk(false)} style={{ height: 150, flex: 'none', width: '100%', objectFit: 'cover', borderRadius: 16 }} />
               : <div style={{ height: 150, flex: 'none', borderRadius: 16, background: 'repeating-linear-gradient(135deg,#ECEAE5 0 10px,#F4F3F0 10px 20px)' }} />}
             <div style={{ display: 'grid', gap: 4 }}>
               <h1 style={{ margin: 0, fontWeight: 600, fontSize: 24, lineHeight: 1.2 }}>{t.bookHead}</h1>
-              <span style={{ fontSize: 13, color: C.muted, lineHeight: 1.6 }}>{t.tagline}<br />{t.intro(hm(ONLINE_OPEN), hm(ONLINE_LAST), STAY / 60)}</span>
             </div>
             {!editing && events.filter(x => x.date !== g.date).map(x => (
               <button key={x.date} type="button" onClick={() => setGState(s0 => ({ ...s0, date: x.date, time: null, end: null, menus: {} }))}
@@ -366,7 +373,6 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
               {days && !openDays().length && adminNote(t.noDays)}
               <MonthCalendar large labels={t.cal} value={g.date} min={firstDay()} max={addD(clock.today, GUEST_DAYS - 1)} off={d => closedDay(d)}
                 onChange={d => setGState(x => ({ ...x, date: d, time: null, end: null, menus: {} }))} />
-              <span style={{ fontSize: 12, color: C.muted }}>{t.advance(t.fmtDLong(addD(clock.today, GUEST_DAYS - 1)))}</span>
             </Section>
             {ev ? (
               <Section>
@@ -384,10 +390,11 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                     {ev.sittings.map((x, i) => {
                       const on = g.time === x.start, c = chip(on);
                       return (
-                        <button key={x.start} onClick={() => x.ok && setGState(s0 => ({ ...s0, time: x.start, end: x.end }))} disabled={!x.ok} aria-pressed={on}
+                        <button key={x.start} onClick={() => x.ok && setGState(s0 => ({ ...s0, time: x.start, end: x.end, menus: {} }))} disabled={!x.ok} aria-pressed={on}
                           style={{ display: 'grid', gap: 2, minHeight: 64, border: `1px solid ${c.borderColor}`, borderRadius: 12, cursor: x.ok ? 'pointer' : 'not-allowed', background: c.background, color: c.color, opacity: x.ok ? 1 : 0.45, padding: '8px 10px' }}>
                           <span style={{ fontSize: 12 }}>{t.ev.round(i + 1)}</span>
                           <span style={{ fontFamily: MONO, fontSize: 16, fontWeight: 600, textDecoration: x.ok ? 'none' : 'line-through' }}>{hm(x.start)}–{hm(x.end)}</span>
+                          {menusFor(ev.menus, x.start).length > 0 && <span style={{ fontSize: 11, lineHeight: 1.35 }}>{menusFor(ev.menus, x.start).map(m => m.name).join(' / ')} · {baht(Math.min(...menusFor(ev.menus, x.start).map(m => m.price)))}{t.ev.perSet}</span>}
                           {!x.ok && <span style={{ fontSize: 11 }}>{t.ev.full}</span>}
                         </button>
                       );
@@ -410,10 +417,6 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                 })}
               </div>}
             </Section>}
-            <Section>
-              <span style={h}>{t.occasion}</span>
-              <Chips items={OCCASIONS} label={v => t.occasions[v] ?? v} active={z => g.occasion === z} onPick={z => setG('occasion', z)} />
-            </Section>
           </>
         )}
 
@@ -466,6 +469,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                           <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.5 }}>{t.zoneInfo[z]}</span>
                           {!a.ok && <span style={{ fontSize: 12, color: '#9A6A16', lineHeight: 1.5 }}>ⓘ {whyLong(a)}</span>}
                           {a.ok && a.price ? <span style={{ fontSize: 12 }}>{t.minSpend} <b style={{ fontFamily: MONO }}>{baht(a.price)}</b></span> : null}
+                          {ev && a.extra ? <span style={{ fontSize: 12, color: '#8A6212', fontWeight: 600 }}>{t.ev.seatExtraShort(baht(a.extra))}</span> : null}
                         </span>
                       </button>
                     );
@@ -485,19 +489,18 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
             {ev && (
               <Section>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-                  <span style={h}>{t.ev.menus}</span>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: setsLeft === 0 ? C.teal : setsLeft < 0 ? C.danger : '#9A6A16' }}>{t.ev.left(setsLeft)}</span>
+                  <span style={h}>{single ? t.ev.course : t.ev.menus}</span>
+                  {!single && <span style={{ fontSize: 12, fontWeight: 600, color: setsLeft === 0 ? C.teal : setsLeft < 0 ? C.danger : '#9A6A16' }}>{t.ev.left(setsLeft)}</span>}
                 </div>
-                <span style={{ fontSize: 12, color: C.muted, marginTop: -4 }}>{t.ev.menusNote(g.pax)}</span>
-                {ev.menus.map(m => {
-                  const q = g.menus[m.id] || 0;
+                <span style={{ fontSize: 12, color: C.muted, marginTop: -4 }}>{single ? t.ev.courseNote(g.pax) : t.ev.menusNote(g.pax)}</span>
+                {served.map(m => {
+                  const q = single ? g.pax : g.menus[m.id] || 0;
                   return (
                     <div key={m.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', border: `${q ? 2 : 1}px solid ${q ? C.accent : C.line}`, borderRadius: 14, padding: q ? '11px 13px' : '12px 14px', background: '#FFFFFF' }}>
                       <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: 3 }}>
                         <span style={{ fontSize: 15, fontWeight: 600 }}>{m.name}</span>
                         {m.detail && <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{m.detail}</span>}
-                        <span style={{ fontSize: 13 }}><b style={{ fontFamily: MONO }}>{baht(m.price)}</b> <span style={{ color: C.muted }}>{t.ev.perSet}</span></span>
-                        {m.deposit > 0 && <span style={{ fontSize: 12, color: '#5B3F86' }}>{t.ev.depositPer(baht(m.deposit))}</span>}
+                        <span style={{ fontSize: 13 }}><b style={{ fontFamily: MONO }}>{baht(m.price)}</b> <span style={{ color: C.muted }}>{t.ev.perSet}</span>{single ? <span style={{ color: C.muted }}> × {g.pax}</span> : null}</span>
                         {m.photos.length > 0 && (
                           <button type="button" onClick={() => setShown(x => ({ ...x, [m.id]: !x[m.id] }))} aria-expanded={!!shown[m.id]}
                             style={{ justifySelf: 'start', marginTop: 2, border: `1px solid ${C.line2}`, background: shown[m.id] ? C.bg : '#FFFFFF', color: C.ink, borderRadius: 16, padding: '5px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
@@ -505,11 +508,11 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                           </button>
                         )}
                       </span>
-                      <span style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {!single && <span style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 8 }}>
                         <button type="button" onClick={() => setQty(m.id, -1)} disabled={!q} aria-label={`${t.less} ${m.name}`} style={{ ...round, width: 38, height: 38, opacity: q ? 1 : 0.35 }}>−</button>
                         <span style={{ fontWeight: 600, fontSize: 18, minWidth: 18, textAlign: 'center' }}>{q}</span>
                         <button type="button" onClick={() => setQty(m.id, 1)} disabled={setsLeft <= 0} aria-label={`${t.more} ${m.name}`} style={{ ...round, width: 38, height: 38, opacity: setsLeft > 0 ? 1 : 0.35 }}>+</button>
-                      </span>
+                      </span>}
                       {shown[m.id] && m.photos.length > 0 && (
                         <div style={{ flex: '1 0 100%', display: 'flex', gap: 8, overflowX: 'auto', scrollSnapType: 'x proximity', paddingBottom: 2 }}>
                           {m.photos.map((id, j) => (
@@ -525,8 +528,9 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                 })}
                 {picks.length > 0 && (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 12px', background: C.bg, borderRadius: 12, padding: '12px 14px', fontSize: 13 }}>
-                    <span style={{ color: C.muted }}>{t.ev.total}</span><span style={{ fontFamily: MONO }}>{baht(menuTotal(picks))}</span>
-                    <span style={{ fontWeight: 600 }}>{t.ev.deposit}</span><span style={{ fontFamily: MONO, fontWeight: 700 }}>{deposit ? baht(deposit) : t.ev.noDeposit}</span>
+                    {picks.flatMap(m => [<span key={m.id} style={{ color: C.muted }}>{m.name} × {m.qty}</span>, <span key={m.id + '$'} style={{ fontFamily: MONO }}>{baht(m.qty * m.price)}</span>])}
+                    {extra > 0 && zone && <><span style={{ color: C.muted }}>{t.ev.seatExtra(t.zoneName[zone], baht(extra))} × {g.pax}</span><span style={{ fontFamily: MONO }}>{baht(extra * g.pax)}</span></>}
+                    <span style={{ fontWeight: 600, borderTop: `1px solid ${C.line}`, paddingTop: 6, marginTop: 2 }}>{t.ev.deposit}</span><span style={{ fontFamily: MONO, fontWeight: 700, borderTop: `1px solid ${C.line}`, paddingTop: 6, marginTop: 2 }}>{deposit ? baht(deposit) : t.ev.noDeposit}</span>
                   </div>
                 )}
                 {deposit > 0 && <span style={{ fontSize: 12, color: '#5B3F86', lineHeight: 1.6 }}>{t.ev.payIn(ev.payMin)}</span>}
@@ -616,7 +620,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                 {VENUE.line && <a href={VENUE.line} target="_blank" rel="noopener noreferrer" style={outlineBtn}>{t.sendSlip}</a>}
               </div>
             )}
-            {!editing && <button type="button" onClick={() => { setGState(blankG({ ...me, first: g.first, last: g.last, cc: g.cc, phone: g.phone })); setView('mine'); }} style={outlineBtn}>{t.mine.open}</button>}
+            {!editing && <button type="button" onClick={() => { setGState(blankG({ ...me, first: g.first, last: g.last, cc: g.cc, phone: g.phone })); setView('mine'); }} style={{ ...outlineBtn, fontWeight: 600 }}>{t.mine.status}</button>}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <button onClick={() => g.time != null && downloadIcs(t, g.no, g.date, g.time, g.pax, end ?? undefined)} style={outlineBtn}>{t.addCal}</button>
               {VENUE.maps ? <a href={VENUE.maps} target="_blank" rel="noopener noreferrer" style={outlineBtn}>{t.map}</a> : VENUE.line ? <a href={VENUE.line} target="_blank" rel="noopener noreferrer" style={outlineBtn}>{t.lineUs}</a> : null}

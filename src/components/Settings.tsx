@@ -61,15 +61,26 @@ function MenuPhotos({ menuId, name }: { menuId: string; name: string }) {
   );
 }
 
-/** Event set-up on a festival day: sittings, set menus (price and deposit per set) and the time guests get to pay. */
+/** Event set-up on a festival day: sittings, set menus (price per guest, which sittings serve them), seat surcharges and the time guests get to pay. */
 function EventSetup({ h, set }: { h: Holiday; set: (p: Partial<Holiday>) => void }) {
   const sittings = h.sittings || [], menus = h.menus || [];
   if (!sittings.length && !menus.length) return (
     <button onClick={() => set({ sittings: [{ start: 1080, end: 1200 }], menus: [], payMin: PAY_MIN })} style={{ ...small, justifySelf: 'start', color: '#6B4A12', borderColor: '#E2C48E', background: '#FBF0DC' }}>
-      ★ เปิดจองรอบพิเศษ (รอบ · เซ็ตเมนู · มัดจำ)
+      ★ เปิดจองรอบพิเศษ (รอบ · เซ็ตเมนู · ชำระเต็มจำนวน)
     </button>
   );
-  const sit = (i: number, p: Partial<Sitting>) => set({ sittings: sittings.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+  // Moving a sitting's start keeps the set menus attached to it.
+  const sit = (i: number, p: Partial<Sitting>) => {
+    const old = sittings[i].start, start = p.start;
+    set({
+      sittings: sittings.map((x, j) => (j === i ? { ...x, ...p } : x)),
+      ...(start != null && start !== old ? { menus: menus.map(m => (m.sittings?.includes(old) ? { ...m, sittings: m.sittings.map(t => (t === old ? start : t)) } : m)) } : {}),
+    });
+  };
+  const dropSitting = (i: number) => {
+    const old = sittings[i].start;
+    set({ sittings: sittings.filter((_, j) => j !== i), menus: menus.map(m => (m.sittings?.includes(old) ? { ...m, sittings: m.sittings.filter(t => t !== old) } : m)) });
+  };
   const menu = (i: number, p: Partial<SetMenu>) => set({ menus: menus.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const sel = { ...num, width: 92, fontFamily: MONO };
   return (
@@ -78,7 +89,7 @@ function EventSetup({ h, set }: { h: Holiday; set: (p: Partial<Holiday>) => void
         <span style={{ fontSize: 13, fontWeight: 600, color: '#6B4A12' }}>★ จองรอบพิเศษ</span>
         <button onClick={() => window.confirm('ปิดการจองรอบพิเศษของวันนี้? (รอบและเซ็ตเมนูจะถูกลบ)') && set({ sittings: [], menus: [] })} style={{ ...small, border: 0, background: 'transparent', color: C.danger }}>ปิดการจองรอบพิเศษ</button>
       </div>
-      <span style={{ fontSize: 12, color: C.muted, marginTop: -6, lineHeight: 1.5 }}>วันนี้ลูกค้าจองออนไลน์ได้เฉพาะรอบด้านล่าง เลือกเซ็ตเมนูท่านละ 1 เซ็ต แล้วโอนมัดจำเข้าบัญชีร้านและแนบสลิป (ถ้าตั้ง PromptPay ด้านล่าง ลูกค้าจะเห็น QR แทนเลขบัญชี) · ลูกค้าต้องยอมรับเงื่อนไข (ยกเลิกไม่ได้ ไม่คืนมัดจำ) ก่อนส่งการจอง</span>
+      <span style={{ fontSize: 12, color: C.muted, marginTop: -6, lineHeight: 1.5 }}>วันนี้ลูกค้าจองออนไลน์ได้เฉพาะรอบด้านล่าง เลือกเซ็ตเมนูท่านละ 1 เซ็ต แล้วโอนค่าเซ็ตเมนูเต็มจำนวนเข้าบัญชีร้านและแนบสลิป (ถ้าตั้ง PromptPay ด้านล่าง ลูกค้าจะเห็น QR แทนเลขบัญชี) · ลูกค้าต้องยอมรับเงื่อนไข (ยกเลิกไม่ได้ ไม่คืนเงิน) ก่อนส่งการจอง</span>
 
       <div style={{ display: 'grid', gap: 6 }}>
         <span style={{ fontSize: 12, fontWeight: 600 }}>รอบ</span>
@@ -90,7 +101,7 @@ function EventSetup({ h, set }: { h: Holiday; set: (p: Partial<Holiday>) => void
               <select value={x.start} onChange={e => sit(i, { start: +e.target.value })} aria-label={`รอบ ${i + 1} เริ่ม`} style={sel}>{TIMES.filter(t => t < 1440).map(t => <option key={t} value={t}>{hm(t)}</option>)}</select>
               <span style={{ fontSize: 12 }}>ถึง</span>
               <select value={x.end} onChange={e => sit(i, { end: +e.target.value })} aria-label={`รอบ ${i + 1} จบ`} style={{ ...sel, width: 168 }}>{TIMES.filter(t => t > x.start).map(t => <option key={t} value={t}>{timeLabel(t)}</option>)}</select>
-              <button onClick={() => set({ sittings: sittings.filter((_, j) => j !== i) })} aria-label={`ลบรอบ ${i + 1}`} style={{ border: 0, background: 'transparent', cursor: 'pointer', color: C.muted }}>✕</button>
+              <button onClick={() => dropSitting(i)} aria-label={`ลบรอบ ${i + 1}`} style={{ border: 0, background: 'transparent', cursor: 'pointer', color: C.muted }}>✕</button>
               {bad && <span style={{ fontSize: 11, color: C.danger }}>รอบละ 30 นาที – 6 ชั่วโมง</span>}
             </div>
           );
@@ -99,29 +110,53 @@ function EventSetup({ h, set }: { h: Holiday; set: (p: Partial<Holiday>) => void
       </div>
 
       <div style={{ display: 'grid', gap: 6 }}>
-        <span style={{ fontSize: 12, fontWeight: 600 }}>เซ็ตเมนู · ราคาและมัดจำต่อ 1 เซ็ต (บาท)</span>
+        <span style={{ fontSize: 12, fontWeight: 600 }}>เซ็ตเมนู / คอร์ส · ราคาต่อท่าน (บาท) · ลูกค้าชำระเต็มจำนวนตอนจอง</span>
         {menus.length === 0 && <span style={{ fontSize: 12, color: C.danger }}>เพิ่มอย่างน้อย 1 เซ็ตเมนู ลูกค้าจึงจะจองรอบพิเศษได้</span>}
         {menus.map((m, i) => (
           <div key={m.id} style={{ display: 'grid', gap: 6, background: '#FFFFFF', border: `1px solid ${C.line}`, borderRadius: 8, padding: 8 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 100px 100px 28px', gap: 6, alignItems: 'center' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 110px 28px', gap: 6, alignItems: 'center' }}>
               <input value={m.name} onChange={e => menu(i, { name: e.target.value })} placeholder="ชื่อเซ็ต เช่น Set A" maxLength={80} aria-label="ชื่อเซ็ต" style={{ ...num, width: '100%', fontFamily: 'inherit', fontWeight: 600, borderColor: m.name.trim() ? C.line2 : C.danger }} />
               <label style={{ display: 'grid', fontSize: 10, color: C.muted }}>ราคา<input type="number" min={0} step={100} value={m.price} onChange={e => menu(i, { price: Math.max(0, Math.round(+e.target.value || 0)) })} style={{ ...num, width: '100%' }} /></label>
-              <label style={{ display: 'grid', fontSize: 10, color: C.muted }}>มัดจำ<input type="number" min={0} step={100} value={m.deposit} onChange={e => menu(i, { deposit: Math.max(0, Math.round(+e.target.value || 0)) })} style={{ ...num, width: '100%' }} /></label>
               <button onClick={() => set({ menus: menus.filter((_, j) => j !== i) })} aria-label={`ลบ ${m.name}`} style={{ border: 0, background: 'transparent', cursor: 'pointer', color: C.muted }}>✕</button>
             </div>
             <textarea value={m.detail} onChange={e => menu(i, { detail: e.target.value })} placeholder="รายการอาหารในเซ็ต (ลูกค้าเห็น)" maxLength={500} rows={2} aria-label="รายละเอียดเซ็ต"
               style={{ ...num, width: '100%', fontFamily: 'inherit', resize: 'vertical', lineHeight: 1.5 }} />
+            {sittings.length > 1 && (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>
+                <span style={{ color: C.muted }}>เสิร์ฟรอบ</span>
+                {sittings.map((x, k) => {
+                  const on = !!m.sittings?.includes(x.start);
+                  return <button key={x.start} onClick={() => menu(i, { sittings: on ? (m.sittings || []).filter(t => t !== x.start) : [...(m.sittings || []), x.start] })} aria-pressed={on}
+                    style={{ ...small, fontFamily: MONO, background: on ? C.ink : '#FFFFFF', color: on ? '#FFFFFF' : C.ink, borderColor: on ? C.ink : C.line2 }}>รอบ {k + 1} · {hm(x.start)}</button>;
+                })}
+                <span style={{ color: C.muted }}>{m.sittings?.length ? '' : '(ไม่เลือก = ทุกรอบ)'}</span>
+              </div>
+            )}
             <MenuPhotos menuId={m.id} name={m.name} />
           </div>
         ))}
         <button onClick={() => set({ menus: [...menus, { id: newId(), name: '', detail: '', price: 0, deposit: 0 }] })} style={{ ...small, justifySelf: 'start' }}>+ เพิ่มเซ็ตเมนู</button>
+        {sittings.map((x, k) => !menus.some(m => !m.sittings?.length || m.sittings.includes(x.start)) &&
+          <span key={x.start} style={{ fontSize: 12, color: C.danger }}>รอบ {k + 1} ({hm(x.start)}) ยังไม่มีเซ็ตเมนู — ลูกค้าจองรอบนี้ไม่ได้</span>)}
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, cursor: 'pointer' }}>
           <input type="checkbox" checked={!h.hidePhotos} onChange={e => set({ hidePhotos: !e.target.checked })} />
           แสดงรูปเมนูให้ลูกค้าเห็น <span style={{ color: C.muted }}>(ลูกค้ากด "ดูรูปเมนู" เพื่อเปิด / ซ่อนรูปเอง · กดบันทึกด้านล่างเมื่อเปลี่ยน)</span>
         </label>
       </div>
 
-      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>ลูกค้าต้องชำระมัดจำภายใน
+      <div style={{ display: 'grid', gap: 6 }}>
+        <span style={{ fontSize: 12, fontWeight: 600 }}>ค่าที่นั่งเพิ่มต่อท่าน (บาท) · บวกกับราคาคอร์ส</span>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {ZONES.map(z => (
+            <label key={z} style={{ display: 'grid', fontSize: 11, color: C.muted, gap: 2 }}>{ZONE_NAME[z]}
+              <input type="number" min={0} step={100} value={h.surcharge?.[z] ?? 0} onChange={e => set({ surcharge: { ...(h.surcharge || {}), [z]: Math.max(0, Math.round(+e.target.value || 0)) } })} style={{ ...num, width: 110 }} />
+            </label>
+          ))}
+        </div>
+        {menus[0] && ZONES.some(z => h.surcharge?.[z]) && <span style={{ fontSize: 11, color: C.muted }}>เช่น {menus[0].name || 'คอร์ส'} ฿{menus[0].price.toLocaleString('en-US')} · {ZONES.filter(z => h.surcharge?.[z]).map(z => `${ZONE_NAME[z]} ฿${(menus[0].price + (h.surcharge?.[z] || 0)).toLocaleString('en-US')}`).join(' · ')} ต่อท่าน</span>}
+      </div>
+
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>ลูกค้าต้องชำระเงินภายใน
         <input type="number" min={5} max={10080} value={h.payMin ?? PAY_MIN} onChange={e => set({ payMin: Math.max(5, Math.round(+e.target.value || PAY_MIN)) })} style={{ ...num, width: 70 }} />
         นาที <span style={{ color: C.muted }}>(ไม่ชำระและไม่ส่งสลิป ระบบยกเลิกและปล่อยโต๊ะอัตโนมัติ)</span>
       </label>
@@ -205,7 +240,7 @@ export default function Settings() {
         <div style={card}>
           <div style={{ display: 'grid', gap: 4 }}>
             <span style={{ fontWeight: 600 }}>วันหยุด / เทศกาล / งานพิเศษ</span>
-            <span style={{ fontSize: 12, color: C.muted }}>ชื่อจะแสดงบนแถบวันที่ของทีมงาน · วันหยุดใช้ราคาวันหยุด · กด "เปิดจองรอบพิเศษ" เพื่อกำหนดรอบ เซ็ตเมนู และมัดจำ</span>
+            <span style={{ fontSize: 12, color: C.muted }}>ชื่อจะแสดงบนแถบวันที่ของทีมงาน · วันหยุดใช้ราคาวันหยุด · กด "เปิดจองรอบพิเศษ" เพื่อกำหนดรอบ เซ็ตเมนู และราคา</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '170px minmax(0,1fr) auto', gap: 6 }}>
             <input type="date" value={day} onChange={e => setDay(e.target.value)} aria-label="วันที่" style={{ ...num, width: '100%' }} />
@@ -241,8 +276,8 @@ export default function Settings() {
 
         <div style={card}>
           <div style={{ display: 'grid', gap: 4 }}>
-            <span style={{ fontWeight: 600 }}>PromptPay รับมัดจำ</span>
-            <span style={{ fontSize: 12, color: C.muted }}>ใช้สร้าง QR พร้อมยอดเงินให้ลูกค้าสแกนจ่ายมัดจำงานพิเศษ</span>
+            <span style={{ fontWeight: 600 }}>PromptPay รับชำระงานพิเศษ</span>
+            <span style={{ fontSize: 12, color: C.muted }}>ใช้สร้าง QR พร้อมยอดเงินให้ลูกค้าสแกนจ่ายค่าเซ็ตเมนูงานพิเศษ</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '220px minmax(0,1fr)', gap: 8 }}>
             <label style={{ display: 'grid', gap: 4, fontSize: 12, color: C.muted }}>เบอร์ PromptPay / เลขผู้เสียภาษี

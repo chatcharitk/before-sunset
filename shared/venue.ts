@@ -38,27 +38,27 @@ export const TERMS_ZH = [
   '餐厅将在您所选区域内为您安排桌位。',
   '如需取消或更改时间，请提前通过 LINE 告知餐厅。',
 ];
-/** Terms for event days (set menus, deposit), shown before the guest sends the booking. `m` = minutes to pay. */
+/** Terms for event days (set menus paid in full), shown before the guest sends the booking. `m` = minutes to pay. */
 export const EVENT_TERMS = (m: number) => [
-  `ชำระมัดจำภายใน ${m} นาทีหลังส่งการจอง และส่งสลิปในหน้านี้ มิฉะนั้นการจองจะถูกยกเลิกอัตโนมัติ`,
-  'การจองจะได้รับการยืนยันเมื่อร้านตรวจสอบยอดมัดจำแล้ว',
-  'ไม่สามารถยกเลิกการจองได้ และไม่คืนเงินมัดจำในทุกกรณี',
+  `ชำระค่าเซ็ตเมนูเต็มจำนวนภายใน ${m} นาทีหลังส่งการจอง และส่งสลิปในหน้านี้ มิฉะนั้นการจองจะถูกยกเลิกอัตโนมัติ`,
+  'การจองจะได้รับการยืนยันเมื่อร้านตรวจสอบยอดเงินแล้ว',
+  'ไม่สามารถยกเลิกการจองได้ และไม่คืนเงินในทุกกรณี',
   'หากต้องการเปลี่ยนรอบหรือเซ็ตเมนู กรุณาติดต่อร้านทาง LINE (ขึ้นอยู่กับที่ว่าง)',
   'ร้านถือที่นั่งให้ไม่เกิน 15 นาทีจากเวลาเริ่มรอบ และใช้ที่นั่งได้ถึงเวลาจบรอบ',
   'ร้านเป็นผู้จัดโต๊ะภายในโซนที่เลือก',
 ];
 export const EVENT_TERMS_EN = (m: number) => [
-  `Pay the deposit within ${m} minutes of booking and send the slip on this page, or the booking is cancelled automatically.`,
-  'Your booking is confirmed once the restaurant has checked the deposit.',
-  'Bookings cannot be cancelled and the deposit is non-refundable in all cases.',
+  `Pay for your set menus in full within ${m} minutes of booking and send the slip on this page, or the booking is cancelled automatically.`,
+  'Your booking is confirmed once the restaurant has checked your payment.',
+  'Bookings cannot be cancelled and payments are non-refundable in all cases.',
   'To change your sitting or set menus, please contact us on LINE (subject to availability).',
   'We hold your table for up to 15 minutes after the sitting starts; the table is yours until the sitting ends.',
   'The restaurant assigns your table within the area you choose.',
 ];
 export const EVENT_TERMS_ZH = (m: number) => [
-  `请在预订后 ${m} 分钟内支付订金并在本页上传转账凭证，否则预订将自动取消。`,
-  '餐厅核实订金后，预订即确认。',
-  '预订一经确认不可取消，订金在任何情况下均不予退还。',
+  `请在预订后 ${m} 分钟内全额支付套餐费用并在本页上传转账凭证，否则预订将自动取消。`,
+  '餐厅核实款项后，预订即确认。',
+  '预订一经确认不可取消，款项在任何情况下均不予退还。',
   '如需更改场次或套餐，请通过 LINE 联系餐厅（视空位而定）。',
   '座位自场次开始起最多保留 15 分钟，可使用至场次结束。',
   '餐厅将在您所选区域内为您安排桌位。',

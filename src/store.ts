@@ -318,7 +318,7 @@ class Store {
   /** Minimum Spending received: record it and confirm a reserved booking. */
   recordPayment(b: Booking, amt: number, method = 'โอนเงิน') {
     this.saveB(b.id, { deposit: { amt, method }, minSpend: b.minSpend ?? amt, ...(b.status === 'pending' ? { status: 'confirmed' as const } : {}) });
-    this.say(`${b.name} · รับ${b.menu ? 'มัดจำ' : 'ชำระยอดใช้จ่ายขั้นต่ำ'} ${fmtB(amt)} แล้ว`);
+    this.say(`${b.name} · รับ${b.menu ? 'ชำระค่าเซ็ตเมนู' : 'ชำระยอดใช้จ่ายขั้นต่ำ'} ${fmtB(amt)} แล้ว`);
   }
 
   /** Walk-in seated now at a table. */

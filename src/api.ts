@@ -35,7 +35,7 @@ export interface GuestTable { id: string; label: string; floor: number; x: numbe
 /** One area for the guest: can the party sit there at that time (why not), and its Minimum Spending (0 = none). */
 export type AreaWhy = 'max' | 'min' | 'size' | 'full';
 /** min / max: smallest and largest party the area takes. */
-export interface GuestArea { zone: Zone; ok: boolean; why: AreaWhy | null; min: number; max: number; price: number | null }
+export interface GuestArea { zone: Zone; ok: boolean; why: AreaWhy | null; min: number; max: number; price: number | null; extra?: number }
 /** The signed-in guest (LINE or email account) and the details from their last booking. */
 export interface GuestMe { name: string; email: string | null; via: 'line' | 'email'; picture: string | null; first: string; last: string; cc: string; phone: string }
 /** A booking on the guest's "My bookings" list. */
@@ -50,7 +50,7 @@ export interface MyBooking {
 }
 export interface GuestAreas { tables: GuestTable[]; areas: GuestArea[]; holiday: boolean; event: boolean }
 /** An event day on the guest page: its sittings (free for this party or not) and set menus. */
-export interface GuestEvent { name: string; detail: string; payMin: number; sittings: { start: number; end: number; ok: boolean }[]; menus: (SetMenu & { photos: string[] })[] }
+export interface GuestEvent { name: string; detail: string; payMin: number; surcharge: Partial<Record<Zone, number>>; sittings: { start: number; end: number; ok: boolean }[]; menus: (SetMenu & { photos: string[] })[] }
 /** Deposit of an event booking: amount, deadline, PromptPay QR payload (null = pay through the restaurant) and slip. */
 export interface PayInfo {
   no: string; date: string; time: number; dur: number; pax: number; status: string; due: number | null; paid: boolean;
