@@ -174,6 +174,12 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
   // Event bookings: the terms sheet shown after "Send booking", and whether the guest ticked "I accept".
   const [terms, setTerms] = useState(false);
   const [termsOk, setTermsOk] = useState(false);
+  /** The guest sent the payment slip for the booking just made: show the "done" page. */
+  const [slipDone, setSlipDone] = useState(false);
+  useEffect(() => { setSlipDone(false); }, [g.no]);
+  /** The scrolling page body: back to the top when the step changes or the slip is sent. */
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => { body.current?.scrollTo({ top: 0 }); }, [g.step, slipDone]);
   const [heroOk, setHeroOk] = useState(true);
   const [honeypot, setHoneypot] = useState('');
   /** Country picked for the phone number (two share +1, so the code alone isn't enough). */
@@ -323,7 +329,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
         )}
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '16px 20px 20px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <div ref={body} style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '16px 20px calc(20px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: 20 }}>
         {err && <div role="alert" style={{ background: '#F6DEDB', color: C.danger, borderRadius: 12, padding: '12px 14px', fontSize: 13, lineHeight: 1.5 }}>{errText(t, lang, err)}</div>}
 
         {g.step === 1 && (
@@ -593,7 +599,24 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
           </>
         )}
 
-        {g.step === 4 && (
+        {g.step === 4 && slipDone && (
+          <>
+            <div style={{ display: 'grid', gap: 12, justifyItems: 'center', textAlign: 'center', paddingTop: 24 }}>
+              <span style={{ width: 72, height: 72, borderRadius: 36, background: C.teal, color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 32 }}>✓</span>
+              <span style={{ fontWeight: 600, fontSize: 26, lineHeight: 1.25 }}>{t.ev.doneHead}</span>
+              <span style={{ fontSize: 14, color: C.muted, lineHeight: 1.7, maxWidth: 320 }}>{t.ev.doneNote}</span>
+            </div>
+            <div style={{ border: `1px solid ${C.line}`, borderRadius: 14, padding: '4px 16px' }}>
+              {confirmRows.filter(([k]) => k !== t.rowStatus).map(([k, v]) => (
+                <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '11px 0', borderBottom: `1px solid ${C.grid}`, fontSize: 13 }}>
+                  <span style={{ color: C.muted, whiteSpace: 'nowrap' }}>{k}</span><span style={{ fontWeight: 500, textAlign: 'right' }}>{v}</span>
+                </div>
+              ))}
+            </div>
+            <button type="button" onClick={() => pickView('mine')} style={{ ...outlineBtn, fontWeight: 600 }}>{t.mine.status}</button>
+          </>
+        )}
+        {g.step === 4 && !slipDone && (
           <>
             <div style={{ display: 'grid', gap: 10, justifyItems: 'center', textAlign: 'center', paddingTop: 8 }}>
               <span style={{ width: 60, height: 60, borderRadius: 30, background: g.minSpend != null ? '#7A5BA6' : C.teal, color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26 }}>✓</span>
@@ -607,7 +630,7 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
                 </div>
               ))}
             </div>
-            {g.minSpend != null && ev && <PayPanel no={g.no} onExpired={onExpired} />}
+            {g.minSpend != null && ev && <PayPanel no={g.no} onExpired={onExpired} onChanged={() => setSlipDone(true)} />}
             {g.minSpend != null && !ev && (
               <div style={{ display: 'grid', gap: 8, background: '#EBE3F4', borderRadius: 14, padding: 16 }}>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>{t.pay} <span style={{ fontFamily: MONO }}>{baht(g.minSpend)}</span></span>
@@ -634,15 +657,16 @@ export default function GuestFlow({ me, onSignOut, onExpired }: { me: GuestMe; o
             )}
           </>
         )}
+        {/* Summary and the next-step button at the end of the page (not pinned, so it never covers the content). */}
+        <div style={{ marginTop: 'auto', display: 'grid', gap: 8, paddingTop: 4 }}>
+          {g.step !== 4 && (
+            <div style={{ fontSize: 12, color: C.muted }}>{`${t.pax(g.pax)} · ${t.fmtD(g.date)}${g.time != null ? ' · ' + hm(g.time) : ''}${price != null && g.step > 1 ? ` · ${t.minShort} ` + baht(price) : ''}${deposit && g.step === 3 ? ` · ${t.ev.rowDeposit} ${baht(deposit)}` : ''}`}</div>
+          )}
+          <button onClick={() => btn.on && btn.act()} disabled={!btn.on}
+            style={{ border: 0, borderRadius: 14, minHeight: 52, fontSize: 15, fontWeight: 600, cursor: btn.on ? 'pointer' : 'not-allowed', background: btn.on ? (g.step === 4 ? C.ink : C.accent) : C.disabled, color: '#FFFFFF' }}>{btn.label}</button>
+        </div>
       </div>
 
-      <div style={{ flex: 'none', borderTop: `1px solid ${C.line}`, padding: '12px 20px calc(16px + env(safe-area-inset-bottom))', display: 'grid', gap: 8, background: '#FFFFFF' }}>
-        {g.step !== 4 && (
-          <div style={{ fontSize: 12, color: C.muted }}>{`${t.pax(g.pax)} · ${t.fmtD(g.date)}${g.time != null ? ' · ' + hm(g.time) : ''}${price != null && g.step > 1 ? ` · ${t.minShort} ` + baht(price) : ''}${deposit && g.step === 3 ? ` · ${t.ev.rowDeposit} ${baht(deposit)}` : ''}`}</div>
-        )}
-        <button onClick={() => btn.on && btn.act()} disabled={!btn.on}
-          style={{ border: 0, borderRadius: 14, minHeight: 52, fontSize: 15, fontWeight: 600, cursor: btn.on ? 'pointer' : 'not-allowed', background: btn.on ? (g.step === 4 ? C.ink : C.accent) : C.disabled, color: '#FFFFFF' }}>{btn.label}</button>
-      </div>
       {photos && <ViewPhotos zone={photos} t={t} onClose={() => setPhotos(null)} />}
       {album && <ViewPhotos menu={album} t={t} onClose={() => setAlbum(null)} />}
       {terms && ev && (
