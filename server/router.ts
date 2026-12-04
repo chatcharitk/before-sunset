@@ -10,6 +10,7 @@ import { promptpayId, promptpayPayload } from '../shared/promptpay.js';
 import { checkPassword, clearCookie, isStaff, requireStaff, sessionCookie } from './auth.js';
 import { BOOKING_COLS, dayBookings, dayLayout, db, expireHolds, getSettings, lockDate, nextBookingNo, rateLimit, tx } from './db.js';
 import { eventFor, notify } from './mail.js';
+import { confirmText, paidNow, pushLine } from './line.js';
 import { currentGuest, guestRoutes, rememberDetails, requireGuest } from './guest.js';
 import { HttpError, body, clientIp, json } from './http.js';
 
@@ -69,6 +70,16 @@ async function mail(ev: Parameters<typeof notify>[0], b: Booking, s?: Settings) 
     const [settings, layout] = await Promise.all([s ? Promise.resolve(s) : getSettings(db), dayLayout(db, b.date)]);
     await notify(ev, b, settings, tableNames(b.tables, layout.tables, ' + '));
   } catch (e) { console.error('notify failed', e); }
+}
+
+/** LINE message to the guest who booked with LINE: their event booking is paid and confirmed. Never throws. */
+async function lineConfirm(b: Booking) {
+  try {
+    const [g] = await db.query<{ lineId: string | null }>(`select g.line_id as "lineId" from bookings b join guests g on g.id = b.guest_id where b.id = $1`, [b.id]);
+    if (!g?.lineId) return;
+    const [settings, layout] = await Promise.all([getSettings(db), dayLayout(db, b.date)]);
+    await pushLine(g.lineId, confirmText(b, settings, layout.tables));
+  } catch (e) { console.error('LINE confirm failed', e); }
 }
 
 /** `?excl=<booking no>` on the availability calls: leave the guest's own booking out while they change it. */
@@ -406,7 +417,7 @@ const routes: [string, RegExp, Handler][] = [
       return { before: cur, row };
     });
     const ev = eventFor(b.before, b.row);
-    if (ev) await mail(ev, b.row);
+    await Promise.all([ev ? mail(ev, b.row) : null, paidNow(b.before, b.row) ? lineConfirm(b.row) : null]);
     return json({ booking: b.row });
   }],
   ['GET', /^history$/, async (req, _p, url) => {
